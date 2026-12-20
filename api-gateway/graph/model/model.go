@@ -12,6 +12,9 @@ type User struct {
 	CreatedAt DateTime
 	UpdatedAt DateTime
 	Version   int
+	// Own marks the account of the request itself (the one it signs up, signs in to, refreshes or changes), whose email
+	// the schema shows although the request's cookies may not name it yet
+	Own bool
 }
 
 // Post is a post as the posts service returns it, with its author's id.

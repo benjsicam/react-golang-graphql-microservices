@@ -72,7 +72,10 @@ func (r *queryResolver) Me(ctx context.Context) (*model.User, error) {
 		return nil, err
 	}
 
-	return model.UserFrom(found), nil
+	me := model.UserFrom(found)
+	me.Own = true
+
+	return me, nil
 }
 
 // UpdateProfile changes the signed-in user's name and age, and mails them which changed.
@@ -117,7 +120,7 @@ func (r *mutationResolver) UpdateProfile(ctx context.Context, data model.UpdateP
 		r.Mailer.Send(ctx, "profile-updated", string(result.Email), map[string]any{"name": result.Name, "changes": changes})
 	}
 
-	return &model.UserPayload{User: result}, nil
+	return ownAccount(result), nil
 }
 
 // UpdateEmail changes the signed-in user's email, after checking their password. Every other session ends.
@@ -179,7 +182,7 @@ func (r *mutationResolver) UpdateEmail(ctx context.Context, data *model.UpdateEm
 	r.Mailer.Send(ctx, "email-changed", string(result.Email), map[string]any{"name": result.Name})
 	r.Mailer.Send(ctx, "email-changed-previous", previousEmail, map[string]any{"name": result.Name})
 
-	return &model.UserPayload{User: result}, nil
+	return ownAccount(result), nil
 }
 
 // UpdatePassword changes the signed-in user's password, after checking the current one. Every other session ends.
@@ -228,7 +231,7 @@ func (r *mutationResolver) UpdatePassword(ctx context.Context, data *model.Updat
 
 	r.Mailer.Send(ctx, "password-changed", string(result.Email), map[string]any{"name": result.Name})
 
-	return &model.UserPayload{User: result}, nil
+	return ownAccount(result), nil
 }
 
 // DeleteAccount deletes the signed-in user's account.
@@ -286,6 +289,25 @@ func (r *mutationResolver) revokeOtherSessions(ctx context.Context, user *model.
 
 	// A reset link mailed before (possibly to the previous address) no longer works either
 	return r.Auth.PasswordResets.Revoke(ctx, user.ID)
+}
+
+// Email is the user's email, to the user themselves only: anyone else gets null, so that the API does not hand out
+// every member's email.
+func (r *userResolver) Email(ctx context.Context, obj *model.User) (*model.EmailAddress, error) {
+	if obj.Own {
+		return &obj.Email, nil
+	}
+
+	viewer, err := r.viewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if viewer == nil || viewer.ID != obj.ID {
+		return nil, nil
+	}
+
+	return &obj.Email, nil
 }
 
 // Posts are the user's posts that the viewer may see: their drafts only to themselves.

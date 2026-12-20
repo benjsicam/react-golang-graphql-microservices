@@ -284,7 +284,7 @@ func TestAuthAndProfile(t *testing.T) {
 }
 
 func TestPostsAndComments(t *testing.T) {
-	author, authorID, _ := newUser(t, "Author")
+	author, authorID, authorEmail := newUser(t, "Author")
 	reader, readerID, _ := newUser(t, "Reader")
 
 	created := author.ok(`mutation { createPost(data: { title: "Hello Go", body: "Written in Go", published: true }) { post { id title published author { id } } } }`, nil)
@@ -338,6 +338,18 @@ func TestPostsAndComments(t *testing.T) {
 	data := reader.ok(`query($id: ID!) { post(id: $id) { title author { name posts { edges { node { id } } } } comments { edges { node { text author { id } } } } } }`, map[string]any{"id": postID})
 	if path(data, "post", "comments", "edges", 0, "node", "author", "id") != readerID || path(data, "post", "author", "posts", "edges", 0, "node", "id") != postID {
 		t.Fatalf("post: %v", data)
+	}
+
+	// An author's email is theirs alone to read, and so is a visitor's view of it
+	authorOf := `query($id: ID!) { post(id: $id) { author { email } } }`
+	for name, c := range map[string]*client{"another user": reader, "a visitor": newClient(t)} {
+		if email := path(c.ok(authorOf, map[string]any{"id": postID}), "post", "author", "email"); email != nil {
+			t.Fatalf("%s read the author's email: %v", name, email)
+		}
+	}
+
+	if email := path(author.ok(authorOf, map[string]any{"id": postID}), "post", "author", "email"); email != authorEmail {
+		t.Fatalf("the author's own email: %v", email)
 	}
 
 	// Only the author may change a post or a comment

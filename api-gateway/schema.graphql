@@ -306,7 +306,9 @@ type User {
   age: UnsignedInt
   comments(after: String, before: String, first: Int, last: Int, orderBy: [CommentOrderByInput!], q: String, where: CommentWhereInput): CommentsConnection
   createdAt: DateTime!
-  email: EmailAddress!
+
+  """Only to the user themselves: null for anyone else, so that the API does not hand out every member's email"""
+  email: EmailAddress
   id: ID!
   name: String!
   posts(after: String, before: String, first: Int, last: Int, orderBy: [PostOrderByInput!], q: String, where: PostWhereInput): PostsConnection

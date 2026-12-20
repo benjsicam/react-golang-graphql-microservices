@@ -58,7 +58,8 @@ const ProfileForm = ({ viewer }: { viewer: Viewer }) => {
 
 const EmailForm = ({ viewer }: { viewer: Viewer }) => {
   const setViewer = useSetViewer()
-  const { values, field, setValues } = useForm({ email: viewer.email, currentPassword: '' })
+  // The gateway shows an email to its own user only, which the viewer always is
+  const { values, field, setValues } = useForm({ email: viewer.email ?? '', currentPassword: '' })
   const updateEmail = useMutation({
     mutationFn: () => request(UPDATE_EMAIL, { data: values }),
     onSuccess: ({ updateEmail }) => {

@@ -74,7 +74,7 @@ func (r *mutationResolver) Signup(ctx context.Context, data model.SignupUserInpu
 	user := model.UserFrom(created)
 	r.Mailer.Send(ctx, "welcome", string(user.Email), map[string]any{"name": user.Name})
 
-	return &model.UserPayload{User: user}, nil
+	return ownAccount(user), nil
 }
 
 // Login signs in with an email and a password, and sets the session's cookies.
@@ -121,7 +121,7 @@ func (r *mutationResolver) Login(ctx context.Context, data model.LoginUserInput)
 		return nil, err
 	}
 
-	return &model.UserPayload{User: user}, nil
+	return ownAccount(user), nil
 }
 
 // RefreshToken trades the refresh token cookie for new token cookies.
@@ -149,7 +149,7 @@ func (r *mutationResolver) RefreshToken(ctx context.Context) (*model.UserPayload
 		return nil, gqlerr.NotAuthenticated()
 	}
 
-	return &model.UserPayload{User: session.User}, nil
+	return ownAccount(session.User), nil
 }
 
 // Logout revokes the session of the refresh token, so that a copy of it cannot be used, and clears the cookies.
@@ -268,6 +268,14 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, data model.ResetPa
 	r.Mailer.Send(ctx, "password-changed", string(user.Email), map[string]any{"name": user.Name})
 
 	return true, nil
+}
+
+// ownAccount is the payload of a mutation on the request's own account, whose email it shows: after a signup, a login
+// or a refresh, the request's cookies do not name the account yet (or any longer).
+func ownAccount(user *model.User) *model.UserPayload {
+	user.Own = true
+
+	return &model.UserPayload{User: user}
 }
 
 func ptr[T any](value T) *T {
