@@ -23,6 +23,10 @@ const (
 	MaxBodyLength = 20000
 	// A comment, in characters
 	MaxCommentLength = 2000
+	// A search's query, in characters
+	MaxSearchLength = 200
+	// The results of a page of a search
+	MaxSearchPageSize = 50
 )
 
 // checkLength refuses a text field (when it is given) of fewer than minLength or more than maxLength characters.

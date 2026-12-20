@@ -17,6 +17,7 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpb"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/mailerpb"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/postpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/searchpb"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpb"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/requestid"
 )
@@ -31,6 +32,7 @@ type Clients struct {
 	Posts    postpb.PostsServiceClient
 	Comments commentpb.CommentsServiceClient
 	Mailer   mailerpb.MailerServiceClient
+	Search   searchpb.SearchServiceClient
 	// The health service of each backend, by name, for the readiness probe
 	Health map[string]healthpb.HealthClient
 
@@ -45,11 +47,15 @@ func Dial(cfg *config.Config) (*Clients, error) {
 	backends := []struct {
 		name, target string
 		set          func(*grpc.ClientConn)
+		// Whether the gateway is ready only when the backend is: not search-svc, so that an OpenSearch outage fails
+		// searches only, rather than taking every gateway out of service
+		required bool
 	}{
-		{"users", cfg.UsersURL, func(c *grpc.ClientConn) { clients.Users = userpb.NewUsersServiceClient(c) }},
-		{"posts", cfg.PostsURL, func(c *grpc.ClientConn) { clients.Posts = postpb.NewPostsServiceClient(c) }},
-		{"comments", cfg.CommentsURL, func(c *grpc.ClientConn) { clients.Comments = commentpb.NewCommentsServiceClient(c) }},
-		{"mailer", cfg.MailerURL, func(c *grpc.ClientConn) { clients.Mailer = mailerpb.NewMailerServiceClient(c) }},
+		{"users", cfg.UsersURL, func(c *grpc.ClientConn) { clients.Users = userpb.NewUsersServiceClient(c) }, true},
+		{"posts", cfg.PostsURL, func(c *grpc.ClientConn) { clients.Posts = postpb.NewPostsServiceClient(c) }, true},
+		{"comments", cfg.CommentsURL, func(c *grpc.ClientConn) { clients.Comments = commentpb.NewCommentsServiceClient(c) }, true},
+		{"mailer", cfg.MailerURL, func(c *grpc.ClientConn) { clients.Mailer = mailerpb.NewMailerServiceClient(c) }, true},
+		{"search", cfg.SearchURL, func(c *grpc.ClientConn) { clients.Search = searchpb.NewSearchServiceClient(c) }, false},
 	}
 
 	for _, backend := range backends {
@@ -73,7 +79,7 @@ func Dial(cfg *config.Config) (*Clients, error) {
 		clients.conns = append(clients.conns, conn)
 		backend.set(conn)
 
-		if backend.target != "" {
+		if backend.target != "" && backend.required {
 			clients.Health[backend.name] = healthpb.NewHealthClient(conn)
 		}
 	}

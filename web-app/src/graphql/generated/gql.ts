@@ -43,6 +43,7 @@ type Documents = {
     "\n  mutation UpdatePost($id: ID!, $data: UpdatePostInput!) {\n    updatePost(id: $id, data: $data) {\n      post {\n        ...PostFields\n      }\n    }\n  }\n": typeof types.UpdatePostDocument,
     "\n  mutation DeletePost($id: ID!) {\n    deletePost(id: $id) {\n      count\n    }\n  }\n": typeof types.DeletePostDocument,
     "\n  subscription PostAdded {\n    postAdded {\n      ...PostFields\n    }\n  }\n": typeof types.PostAddedDocument,
+    "\n  query Search($q: String!, $types: [SearchType!], $sort: SearchSort, $first: Int, $after: String) {\n    search(q: $q, types: $types, sort: $sort, first: $first, after: $after) {\n      totalCount\n      edges {\n        cursor\n        highlights {\n          field\n          parts {\n            text\n            match\n          }\n        }\n        node {\n          __typename\n          ... on Post {\n            ...PostFields\n          }\n          ... on Comment {\n            id\n            text\n            createdAt\n            author {\n              id\n              name\n            }\n            post {\n              id\n              title\n            }\n          }\n          ... on User {\n            id\n            name\n            createdAt\n          }\n        }\n      }\n      pageInfo {\n        ...PageInfoFields\n      }\n    }\n  }\n": typeof types.SearchDocument,
     "\n  query UserProfile($id: ID!, $first: Int!, $after: String) {\n    user(id: $id) {\n      id\n      name\n      createdAt\n      posts(first: $first, after: $after, where: { published: { equals: true } }, orderBy: [{ createdAt: desc }]) {\n        edges {\n          node {\n            ...PostFields\n          }\n        }\n        pageInfo {\n          ...PageInfoFields\n        }\n      }\n    }\n  }\n": typeof types.UserProfileDocument,
 };
 const documents: Documents = {
@@ -74,6 +75,7 @@ const documents: Documents = {
     "\n  mutation UpdatePost($id: ID!, $data: UpdatePostInput!) {\n    updatePost(id: $id, data: $data) {\n      post {\n        ...PostFields\n      }\n    }\n  }\n": types.UpdatePostDocument,
     "\n  mutation DeletePost($id: ID!) {\n    deletePost(id: $id) {\n      count\n    }\n  }\n": types.DeletePostDocument,
     "\n  subscription PostAdded {\n    postAdded {\n      ...PostFields\n    }\n  }\n": types.PostAddedDocument,
+    "\n  query Search($q: String!, $types: [SearchType!], $sort: SearchSort, $first: Int, $after: String) {\n    search(q: $q, types: $types, sort: $sort, first: $first, after: $after) {\n      totalCount\n      edges {\n        cursor\n        highlights {\n          field\n          parts {\n            text\n            match\n          }\n        }\n        node {\n          __typename\n          ... on Post {\n            ...PostFields\n          }\n          ... on Comment {\n            id\n            text\n            createdAt\n            author {\n              id\n              name\n            }\n            post {\n              id\n              title\n            }\n          }\n          ... on User {\n            id\n            name\n            createdAt\n          }\n        }\n      }\n      pageInfo {\n        ...PageInfoFields\n      }\n    }\n  }\n": types.SearchDocument,
     "\n  query UserProfile($id: ID!, $first: Int!, $after: String) {\n    user(id: $id) {\n      id\n      name\n      createdAt\n      posts(first: $first, after: $after, where: { published: { equals: true } }, orderBy: [{ createdAt: desc }]) {\n        edges {\n          node {\n            ...PostFields\n          }\n        }\n        pageInfo {\n          ...PageInfoFields\n        }\n      }\n    }\n  }\n": types.UserProfileDocument,
 };
 
@@ -189,6 +191,10 @@ export function graphql(source: "\n  mutation DeletePost($id: ID!) {\n    delete
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  subscription PostAdded {\n    postAdded {\n      ...PostFields\n    }\n  }\n"): typeof import('./graphql').PostAddedDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query Search($q: String!, $types: [SearchType!], $sort: SearchSort, $first: Int, $after: String) {\n    search(q: $q, types: $types, sort: $sort, first: $first, after: $after) {\n      totalCount\n      edges {\n        cursor\n        highlights {\n          field\n          parts {\n            text\n            match\n          }\n        }\n        node {\n          __typename\n          ... on Post {\n            ...PostFields\n          }\n          ... on Comment {\n            id\n            text\n            createdAt\n            author {\n              id\n              name\n            }\n            post {\n              id\n              title\n            }\n          }\n          ... on User {\n            id\n            name\n            createdAt\n          }\n        }\n      }\n      pageInfo {\n        ...PageInfoFields\n      }\n    }\n  }\n"): typeof import('./graphql').SearchDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

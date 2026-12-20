@@ -31,6 +31,17 @@ export type ResetPasswordInput = {
   token: string;
 };
 
+/** The order of search results */
+export type SearchSort =
+  | 'newest'
+  | 'relevance';
+
+/** The kinds of records a search finds */
+export type SearchType =
+  | 'comment'
+  | 'post'
+  | 'user';
+
 export type SignupUserInput = {
   age?: number | null | undefined;
   email: string;
@@ -236,6 +247,21 @@ export type PostAddedSubscriptionVariables = Exact<{ [key: string]: never; }>;
 
 
 export type PostAddedSubscription = { postAdded: { id: string, title: string, body: string, published: boolean, createdAt: string, updatedAt: string, author: { id: string, name: string } } };
+
+export type SearchQueryVariables = Exact<{
+  q: string;
+  types?: Array<SearchType> | SearchType | null | undefined;
+  sort?: SearchSort | null | undefined;
+  first?: number | null | undefined;
+  after?: string | null | undefined;
+}>;
+
+
+export type SearchQuery = { search: { totalCount: number, edges: Array<{ cursor: string, highlights: Array<{ field: string, parts: Array<{ text: string, match: boolean }> }>, node:
+        | { __typename: 'Comment', id: string, text: string, createdAt: string, author: { id: string, name: string }, post: { id: string, title: string } }
+        | { __typename: 'Post', id: string, title: string, body: string, published: boolean, createdAt: string, updatedAt: string, author: { id: string, name: string } }
+        | { __typename: 'User', id: string, name: string, createdAt: string }
+       }>, pageInfo: { endCursor: string, hasNextPage: boolean } } };
 
 export type UserProfileQueryVariables = Exact<{
   id: string | number;
@@ -661,6 +687,65 @@ export const PostAddedDocument = new TypedDocumentString(`
     name
   }
 }`) as unknown as TypedDocumentString<PostAddedSubscription, PostAddedSubscriptionVariables>;
+export const SearchDocument = new TypedDocumentString(`
+    query Search($q: String!, $types: [SearchType!], $sort: SearchSort, $first: Int, $after: String) {
+  search(q: $q, types: $types, sort: $sort, first: $first, after: $after) {
+    totalCount
+    edges {
+      cursor
+      highlights {
+        field
+        parts {
+          text
+          match
+        }
+      }
+      node {
+        __typename
+        ... on Post {
+          ...PostFields
+        }
+        ... on Comment {
+          id
+          text
+          createdAt
+          author {
+            id
+            name
+          }
+          post {
+            id
+            title
+          }
+        }
+        ... on User {
+          id
+          name
+          createdAt
+        }
+      }
+    }
+    pageInfo {
+      ...PageInfoFields
+    }
+  }
+}
+    fragment PageInfoFields on PageInfo {
+  endCursor
+  hasNextPage
+}
+fragment PostFields on Post {
+  id
+  title
+  body
+  published
+  createdAt
+  updatedAt
+  author {
+    id
+    name
+  }
+}`) as unknown as TypedDocumentString<SearchQuery, SearchQueryVariables>;
 export const UserProfileDocument = new TypedDocumentString(`
     query UserProfile($id: ID!, $first: Int!, $after: String) {
   user(id: $id) {

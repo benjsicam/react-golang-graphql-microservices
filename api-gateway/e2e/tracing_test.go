@@ -210,7 +210,7 @@ func TestEveryServiceExportsSpans(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, want := range []string{"api-gateway", "users-svc", "posts-svc", "comments-svc", "mailer-svc"} {
+	for _, want := range []string{"api-gateway", "users-svc", "posts-svc", "comments-svc", "mailer-svc", "search-svc"} {
 		found := false
 
 		for _, service := range services.Services {

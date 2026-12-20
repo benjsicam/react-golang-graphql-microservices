@@ -23,6 +23,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/searchpb"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/requestid"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
@@ -31,12 +32,15 @@ import (
 // UserKey is the metadata key that carries the id of the user making a change, for the services to check ownership.
 const UserKey = "user"
 
+// Traced is whether a call is traced, on both of its ends: neither health checks, which the probes make every few
+// seconds, nor the reads of the search feeds, which search-svc makes every second.
+var Traced = filters.Not(filters.Any(filters.HealthCheck(), filters.FullMethodName(searchpb.SearchFeedService_ListChanges_FullMethodName)))
+
 // New is a gRPC server whose calls are traced, and logged with logger.
 func New(logger *slog.Logger) *grpc.Server {
 	return grpc.NewServer(
-		// Outermost, so that the span covers the interceptors and they log with its ids. Health checks are not
-		// traced: the probes call them every few seconds.
-		grpc.StatsHandler(otelgrpc.NewServerHandler(otelgrpc.WithFilter(filters.Not(filters.HealthCheck())))),
+		// Outermost, so that the span covers the interceptors and they log with its ids
+		grpc.StatsHandler(otelgrpc.NewServerHandler(otelgrpc.WithFilter(Traced))),
 		grpc.ChainUnaryInterceptor(unaryInterceptor(logger)),
 		grpc.ChainStreamInterceptor(streamInterceptor(logger)),
 	)
@@ -141,9 +145,9 @@ func logCall(ctx context.Context, logger *slog.Logger, method string, start time
 	duration := time.Since(start).Milliseconds()
 
 	if err == nil {
-		// Probes call the health check every few seconds
+		// Probes call the health check every few seconds, and search-svc reads its feed every second
 		level := slog.LevelInfo
-		if strings.HasPrefix(method, "/"+healthpb.Health_ServiceDesc.ServiceName+"/") {
+		if strings.HasPrefix(method, "/"+healthpb.Health_ServiceDesc.ServiceName+"/") || method == searchpb.SearchFeedService_ListChanges_FullMethodName {
 			level = slog.LevelDebug
 		}
 

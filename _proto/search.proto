@@ -1,0 +1,142 @@
+syntax = "proto3";
+
+package search;
+
+option go_package = "github.com/benjsicam/react-golang-graphql-microservices/gen/proto/searchpb";
+
+// The kinds of records the search index holds.
+enum RecordType {
+  RECORD_TYPE_UNSPECIFIED = 0;
+  RECORD_TYPE_POST = 1;
+  RECORD_TYPE_COMMENT = 2;
+  RECORD_TYPE_USER = 3;
+}
+
+// The orders of search results.
+enum SearchSort {
+  // Best match first, then newest first
+  SEARCH_SORT_RELEVANCE = 0;
+  SEARCH_SORT_NEWEST = 1;
+}
+
+// A record as the search index keeps it: what can be searched, and who may find it. A user is found by name only:
+// never by email.
+message SearchDocument {
+  RecordType type = 1;
+  string id = 2;
+  // Who wrote it (posts and comments)
+  string author = 3;
+  // The post a comment is on
+  string post = 4;
+  // ISO 8601, in UTC
+  string createdAt = 5;
+  // A draft (an unpublished post, or a comment on one) is found by its owner only
+  bool draft = 6;
+  // Who may find it while it is a draft: a post's author, or the author of a comment's post
+  string owner = 7;
+  string title = 8;
+  string body = 9;
+  // A comment's text
+  string text = 10;
+  // A user's name
+  string name = 11;
+}
+
+// A change to a record that the search index has yet to take.
+message SearchChange {
+  // The change's place in the feed: changes are numbered in the order they were queued
+  int64 sequence = 1;
+  // The id of the record that changed
+  string id = 2;
+  // The record as it is now; absent when it no longer exists
+  SearchDocument document = 3;
+}
+
+message ListChangesInput {
+  // 1 to 1000; 100 when 0
+  int32 pageSize = 1;
+}
+
+message ListChangesPayload {
+  repeated SearchChange changes = 1;
+}
+
+message AckChangesInput {
+  // The sequences of the changes indexed, at most 1000
+  repeated int64 sequences = 1;
+}
+
+message AckChangesPayload {}
+
+message QueueReindexInput {}
+
+message QueueReindexPayload {
+  // The sequence of the last change queued, 0 when there are no records
+  int64 lastSequence = 1;
+}
+
+// The changes to a service's searchable records, which users-svc, posts-svc and comments-svc queue in their own
+// database, in the transaction of each change, for search-svc to index.
+service SearchFeedService {
+  // The oldest changes not yet acknowledged, each with its record as it is now.
+  rpc listChanges (ListChangesInput) returns (ListChangesPayload) {}
+  // Takes indexed changes off the feed, by sequence.
+  rpc ackChanges (AckChangesInput) returns (AckChangesPayload) {}
+  // Queues a change for every record, to fill a new index.
+  rpc queueReindex (QueueReindexInput) returns (QueueReindexPayload) {}
+}
+
+message SearchInput {
+  // 1 to 200 characters: words, "a phrase", -word, either | or, prefix*
+  string query = 1;
+  // The types to find; every type when empty
+  repeated RecordType types = 2;
+  // Only what this user wrote
+  string author = 3;
+  // Only what was created from this time (ISO 8601) on
+  string from = 4;
+  // Only what was created before this time (ISO 8601)
+  string to = 5;
+  SearchSort sort = 6;
+  // 1 to 50; 20 when 0
+  int32 first = 7;
+  // The cursor of the last result already read
+  string after = 8;
+  // The user searching, who finds their own drafts and the comments on them; "" when signed out
+  string viewer = 9;
+}
+
+// A part of a highlighted field: the text between two matches, or a match.
+message HighlightPart {
+  string text = 1;
+  bool match = 2;
+}
+
+// A field of a result, around the parts that match the query.
+message Highlight {
+  // title, name, body or text
+  string field = 1;
+  repeated HighlightPart parts = 2;
+}
+
+message SearchHit {
+  RecordType type = 1;
+  string id = 2;
+  // How well the record matches the query, whatever the sort: higher is better
+  float score = 3;
+  repeated Highlight highlights = 4;
+  // The after of the results that follow this one
+  string cursor = 5;
+}
+
+message SearchPayload {
+  repeated SearchHit hits = 1;
+  // How many records the search finds, on every page
+  int64 totalCount = 2;
+  bool hasNextPage = 3;
+}
+
+// Searches the posts, comments and users (by name) that the viewer may see.
+service SearchService {
+  rpc search (SearchInput) returns (SearchPayload) {}
+}

@@ -11,6 +11,7 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
+	github.com/opensearch-project/opensearch-go/v4 v4.8.3
 	github.com/redis/go-redis/extra/redisotel/v9 v9.24.1
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/vektah/gqlparser/v2 v2.5.66

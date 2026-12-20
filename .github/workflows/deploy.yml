@@ -62,6 +62,9 @@ jobs:
           - image: mailer-svc
             context: .
             package: microservices/mailer-svc
+          - image: search-svc
+            context: .
+            package: microservices/search-svc
           - image: web-app
             context: web-app
     env:

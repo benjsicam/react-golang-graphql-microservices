@@ -31,6 +31,8 @@ const (
 	NotFoundCode    = "NOT_FOUND"
 	TooManyRequests = "TOO_MANY_REQUESTS"
 	Unauthenticated = "UNAUTHENTICATED"
+	// A part of the service is down for now: the client may retry later
+	ServiceUnavailable = "SERVICE_UNAVAILABLE"
 )
 
 // The messages of the errors the gateway itself shows clients.
@@ -43,6 +45,7 @@ const (
 	PasswordTooLong      = "Password must be at most 72 bytes."
 	PostNotFound         = "Post not found."
 	RecordNotFound       = "Record not found."
+	SearchUnavailable    = "Search is unavailable right now. Try again in a moment."
 	ResetPasswordFailed  = "Error resetting password. Kindly check your passwords."
 	TooManyAttempts      = "Too many attempts. Try again later."
 	UpdateEmailFailed    = "Error updating email. Kindly check the email or password provided"

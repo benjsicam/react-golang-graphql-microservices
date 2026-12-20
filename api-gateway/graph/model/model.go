@@ -42,3 +42,9 @@ type Comment struct {
 	PostDraft  bool
 	PostAuthor string
 }
+
+// A post, a comment and a user are each a SearchResult.
+
+func (Post) IsSearchResult()    {}
+func (Comment) IsSearchResult() {}
+func (User) IsSearchResult()    {}

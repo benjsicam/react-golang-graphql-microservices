@@ -107,6 +107,19 @@ input ForgotPasswordInput {
   email: EmailAddress!
 }
 
+"""A field of a search result, around the parts that match the query"""
+type Highlight {
+  """title, name, body or text"""
+  field: String!
+  parts: [HighlightPart!]!
+}
+
+"""A part of a highlighted field: the text between two matches, or a match"""
+type HighlightPart {
+  match: Boolean!
+  text: String!
+}
+
 input IntFilter {
   equals: Int
   gt: Int
@@ -223,6 +236,33 @@ type Query {
   post(id: ID!): Post!
   postCount(q: String, where: PostWhereInput): Int!
   posts(after: String, before: String, first: Int, last: Int, orderBy: [PostOrderByInput!], q: String, where: PostWhereInput): PostsConnection
+
+  """
+  Searches posts, comments and users (by name) with OpenSearch. q takes words (typos forgiven, the last one as a prefix), "exact phrases", -excluded words, either | or, and prefix*. A draft and its comments are found by their author only.
+  """
+  search(
+    """The cursor of the last result already read"""
+    after: String
+
+    """Only what this user wrote"""
+    author: ID
+
+    """1 to 50"""
+    first: Int = 20
+
+    """Only what was created from this time on"""
+    from: DateTime
+
+    """1 to 200 characters"""
+    q: String!
+    sort: SearchSort = relevance
+
+    """Only what was created before this time"""
+    to: DateTime
+
+    """The types to find: every type by default"""
+    types: [SearchType!]
+  ): SearchConnection!
   user(id: ID!): User!
   userCount(q: String, where: UserWhereInput): Int!
   users(after: String, before: String, first: Int, last: Int, orderBy: [UserOrderByInput!], q: String, where: UserWhereInput): UsersConnection
@@ -239,6 +279,41 @@ input ResetPasswordInput {
 
   """The token of the password reset link"""
   token: String!
+}
+
+type SearchConnection {
+  edges: [SearchEdge!]!
+  pageInfo: PageInfo!
+
+  """How many records the search finds, on every page"""
+  totalCount: Int!
+}
+
+type SearchEdge {
+  cursor: String!
+
+  """The fields of the record that match the query, with the matches marked"""
+  highlights: [Highlight!]!
+  node: SearchResult!
+
+  """How well the record matches the query, whatever the sort: higher is better"""
+  score: Float!
+}
+
+"""A record that a search finds"""
+union SearchResult = Comment | Post | User
+
+"""The order of search results"""
+enum SearchSort {
+  newest
+  relevance
+}
+
+"""The kinds of records a search finds"""
+enum SearchType {
+  comment
+  post
+  user
 }
 
 input SignupUserInput {

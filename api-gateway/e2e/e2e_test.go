@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -128,8 +129,16 @@ const signup = `mutation($data: SignupUserInput!) { signup(data: $data) { user {
 func newUser(t *testing.T, name string) (*client, string, string) {
 	t.Helper()
 
-	c := newClient(t)
 	email := fmt.Sprintf("%s-%d@example.com", strings.ToLower(name), time.Now().UnixNano())
+
+	return signupAs(t, name, email)
+}
+
+// signupAs is a client signed in to a new account, and the account's id and email.
+func signupAs(t *testing.T, name, email string) (*client, string, string) {
+	t.Helper()
+
+	c := newClient(t)
 	data := c.ok(signup, map[string]any{"data": map[string]any{"name": name, "email": email, "password": "correct horse battery"}})
 	c.ok(`mutation($data: LoginUserInput!) { login(data: $data) { user { id } } }`, map[string]any{"data": map[string]any{"email": email, "password": "correct horse battery"}})
 
@@ -284,7 +293,10 @@ func TestAuthAndProfile(t *testing.T) {
 }
 
 func TestPostsAndComments(t *testing.T) {
-	author, authorID, authorEmail := newUser(t, "Author")
+	word := fmt.Sprintf("zebra%d", time.Now().UnixNano())
+	// The author's name holds a word to search for, and their email no word of the name, so that only an indexed email
+	// could find them by it
+	author, authorID, authorEmail := signupAs(t, "Author "+word, fmt.Sprintf("writer-%d@example.com", time.Now().UnixNano()))
 	reader, readerID, _ := newUser(t, "Reader")
 
 	created := author.ok(`mutation { createPost(data: { title: "Hello Go", body: "Written in Go", published: true }) { post { id title published author { id } } } }`, nil)
@@ -441,6 +453,9 @@ func TestPostsAndComments(t *testing.T) {
 		t.Fatal("a page over the maximum size")
 	}
 
+	// Search runs with these accounts, since the suite signs up as many as one address may in an hour (signupPerIp)
+	checkSearch(t, word, author, authorID, authorEmail, reader)
+
 	if data := reader.ok(`mutation($id: ID!) { deleteComment(id: $id) { count } }`, map[string]any{"id": commentID}); path(data, "deleteComment", "count") != float64(1) {
 		t.Fatalf("deleteComment: %v", data)
 	}
@@ -553,4 +568,93 @@ func TestDraftCommentsAndCascades(t *testing.T) {
 	if res := reader.gql(`{ me { id } }`, nil); len(res.Errors) > 0 {
 		t.Fatalf("deleting another account signed the reader out: %+v", res.Errors)
 	}
+}
+
+const search = `query($q: String!, $types: [SearchType!]) {
+  search(q: $q, types: $types) {
+    totalCount
+    edges { node { __typename ... on Post { id } ... on Comment { id } ... on User { id } } highlights { field parts { text match } } }
+  }
+}`
+
+// searchOnce is what a search finds, as type and id.
+func searchOnce(c *client, q string) []string {
+	c.t.Helper()
+
+	var found []string
+
+	edges, _ := path(c.ok(search, map[string]any{"q": q}), "search", "edges").([]any)
+	for _, edge := range edges {
+		found = append(found, fmt.Sprintf("%s %s", path(edge, "node", "__typename"), path(edge, "node", "id")))
+	}
+
+	return found
+}
+
+// searchFor is what a search finds once it finds want, or what it found when the index did not catch up within a few
+// seconds: search-svc indexes changes a moment after they are made.
+func searchFor(c *client, q string, want string) []string {
+	c.t.Helper()
+
+	var found []string
+
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
+		found = searchOnce(c, q)
+		if slices.Contains(found, want) {
+			return found
+		}
+	}
+
+	return found
+}
+
+// checkSearch checks the search query: author is named after word, and reader is another user.
+func checkSearch(t *testing.T, word string, author *client, authorID, authorEmail string, reader *client) {
+	t.Helper()
+
+	published := author.ok(`mutation($title: String!) { createPost(data: { title: $title, body: "Found by search", published: true }) { post { id } } }`, map[string]any{"title": "Published " + word})
+	postID := path(published, "createPost", "post", "id").(string)
+	draft := author.ok(`mutation($title: String!) { createPost(data: { title: $title, body: "Not yet", published: false }) { post { id } } }`, map[string]any{"title": "Draft " + word})
+	draftID := path(draft, "createPost", "post", "id").(string)
+	comment := reader.ok(`mutation($post: ID!, $text: String!) { createComment(data: { post: $post, text: $text }) { comment { id } } }`, map[string]any{"post": postID, "text": "Agreed " + word})
+	commentID := path(comment, "createComment", "comment", "id").(string)
+
+	// Posts, comments and authors by name; another user's drafts never
+	found := strings.Join(searchFor(reader, word, "Comment "+commentID), ", ")
+
+	for _, want := range []string{"Post " + postID, "Comment " + commentID, "User " + authorID} {
+		if !strings.Contains(found, want) {
+			t.Fatalf("search: %s not found: %s", want, found)
+		}
+	}
+
+	if strings.Contains(found, draftID) {
+		t.Fatalf("another user found the draft: %s", found)
+	}
+
+	// A draft for its author
+	if found := searchFor(author, word, "Post "+draftID); !strings.Contains(strings.Join(found, ", "), draftID) {
+		t.Fatalf("the author did not find their draft: %v", found)
+	}
+
+	// Never a user by email
+	data := reader.ok(search, map[string]any{"q": authorEmail, "types": []string{"user"}})
+	if edges, _ := path(data, "search", "edges").([]any); len(edges) > 0 {
+		t.Fatalf("found by email: %v", edges)
+	}
+
+	if res := reader.gql(search, map[string]any{"q": " "}); code(res) != "BAD_USER_INPUT" {
+		t.Fatalf("empty query: %+v", res.Errors)
+	}
+
+	// A deleted post and its comments leave the index
+	author.ok(`mutation($id: ID!) { deletePost(id: $id) { count } }`, map[string]any{"id": postID})
+
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
+		if found := strings.Join(searchOnce(reader, word), ", "); !strings.Contains(found, postID) && !strings.Contains(found, commentID) {
+			return
+		}
+	}
+
+	t.Fatal("the deleted post or its comment is still found")
 }

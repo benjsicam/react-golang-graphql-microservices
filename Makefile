@@ -11,7 +11,7 @@ SHELL := /bin/bash
 MODULE := github.com/benjsicam/react-golang-graphql-microservices
 
 # The shared .proto files, and the Go packages generated from them (gen/proto/<name>pb)
-PROTOS := commons.proto user.proto post.proto comment.proto mailer.proto
+PROTOS := commons.proto user.proto post.proto comment.proto mailer.proto search.proto
 
 # The commands: the gateway and the microservices
 COMMANDS := \
@@ -73,6 +73,7 @@ fmt: ## Format the Go code
 lint: ## Vet, lint (.golangci.yml) and check the formatting of the Go code, and lint the web app
 	go vet ./...
 	go vet -tags e2e ./api-gateway/e2e
+	go vet -tags integration ./microservices/search-svc
 	@unformatted="$$(gofmt -l api-gateway internal microservices)"; \
 		if [ -n "$$unformatted" ]; then echo "Not gofmt-ed:"; echo "$$unformatted"; exit 1; fi
 	golangci-lint run ./...
@@ -96,6 +97,11 @@ build: ## Compile the gateway and the microservices into bin/, and build the web
 test: ## Run the Go unit tests and the web app's tests
 	go test -race ./...
 	cd web-app && npm test
+
+.PHONY: test-integration
+test-integration: ## Run search-svc against a real OpenSearch at TEST_OPENSEARCH_URL (such as http://localhost:9200)
+	@test -n "$(TEST_OPENSEARCH_URL)" || (echo "Set TEST_OPENSEARCH_URL, such as http://localhost:9200" && exit 1)
+	TEST_OPENSEARCH_URL=$(TEST_OPENSEARCH_URL) go test -race -tags integration -count=1 ./microservices/search-svc
 
 .PHONY: e2e
 e2e: ## Run the end-to-end tests against a running stack at GATEWAY_URL (default http://localhost:3000), and check its traces in Jaeger at JAEGER_URL
