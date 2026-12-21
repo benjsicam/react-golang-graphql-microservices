@@ -155,7 +155,7 @@ func nodeIDs(connection *model.SearchConnection) []string {
 }
 
 // The index can be a moment behind the records: the gateway leaves out what was deleted since, and what the viewer
-// may not see (a draft, or a comment on one) whatever search-svc answered.
+// may not see (a draft, or a comment on one) whatever search-svc answered, and does not count them either.
 func TestSearchChecksEveryRecordAgain(t *testing.T) {
 	f := newSearchFixture(t)
 	f.search.found = &searchpb.SearchPayload{TotalCount: 6, Hits: []*searchpb.SearchHit{
@@ -188,6 +188,11 @@ func TestSearchChecksEveryRecordAgain(t *testing.T) {
 				t.Fatalf("records: %s, want %s", got, strings.Join(c.want, ", "))
 			}
 
+			if found.TotalCount != len(c.want) {
+				t.Fatalf("total count: %d, want %d", found.TotalCount, len(c.want))
+			}
+
+			// The page's cursors are those of the hits searched, shown or not, so that the next page starts after them
 			if found.PageInfo.StartCursor != "cursor-published" || found.PageInfo.EndCursor != "cursor-"+searchAuthor {
 				t.Fatalf("page info: %+v", found.PageInfo)
 			}

@@ -76,10 +76,13 @@ func (r *queryResolver) Search(ctx context.Context, after *string, author *strin
 		return nil, err
 	}
 
+	// The hits left out are not counted either, so that a search whose records fit on one page counts what it shows,
+	// and a record the viewer may not see adds nothing to the count.
+	left := len(found.GetHits()) - len(edges)
 	connection := &model.SearchConnection{
 		Edges:      edges,
 		PageInfo:   &model.PageInfo{HasNextPage: found.GetHasNextPage(), HasPreviousPage: deref(after) != ""},
-		TotalCount: int(found.GetTotalCount()),
+		TotalCount: max(0, int(found.GetTotalCount())-left),
 	}
 
 	if hits := found.GetHits(); len(hits) > 0 {
