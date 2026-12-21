@@ -98,6 +98,9 @@ func main() {
 	// Canceled on shutdown, which ends the subscriptions: http.Server.Shutdown does not close hijacked connections
 	base, cancel := context.WithCancel(context.Background())
 
+	// Comments from before they carried their post's visibility, brought in line in the background until shutdown
+	go resolver.RunCommentVisibilityBackfill(base)
+
 	httpServer := &http.Server{
 		Addr:              net.JoinHostPort("", cfg.Port),
 		Handler:           router,
