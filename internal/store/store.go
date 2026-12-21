@@ -377,6 +377,12 @@ func IsHealthy(ctx context.Context, db *pgxpool.Pool) bool {
 	return db.QueryRow(ctx, "SELECT 1").Scan(&one) == nil
 }
 
+// Load is the records of these ids that exist, read from the database and never from the cache: the search feed
+// sends a record as it is after its change, which a cached copy may not be yet.
+func (s *Store) Load(ctx context.Context, ids []string) ([]Row, error) {
+	return s.loadByIDs(ctx, ids)
+}
+
 // The records of these ids, without the omitted fields, as the cache holds them.
 func (s *Store) loadByIDs(ctx context.Context, ids []string) ([]Row, error) {
 	fields := s.defaultFields()

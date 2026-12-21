@@ -7,7 +7,7 @@ k8s/
 ├── base/                     # environment-agnostic
 │   ├── kustomization.yaml
 │   ├── network-policies.yaml # default-deny ingress, then web app and gateway <- world, services <- gateway, pgbouncer <- db services,
-│   │                         # otel-collector <- the Go services
+│   │                         # the db services' search feeds <- search-svc, otel-collector <- the Go services
 │   ├── telemetry.env         # OpenTelemetry SDK settings of every Go service (OTLP endpoint, sampling)
 │   ├── web-app/              # Deployment (nginx), Service, HTTPRoute (app host, /graphql -> api-gateway), HPA, PDB, ServiceAccount
 │   ├── api-gateway/          # Deployment, Service, HTTPRoute, HPA, VPA, PDB, ServiceAccount, config.env
@@ -15,6 +15,7 @@ k8s/
 │   ├── posts-svc/
 │   ├── comments-svc/
 │   ├── mailer-svc/
+│   ├── search-svc/           # Deployment, Service, HPA, VPA, PDB, ServiceAccount, config.env
 │   ├── pgbouncer/            # Deployment, Service, PDB, ServiceAccount, config.env
 │   └── otel-collector/       # OpenTelemetry Collector: Deployment, Service, PDB, ServiceAccount, config.yaml, config.env
 ├── addons/
@@ -51,12 +52,14 @@ kustomize edit set image api-gateway=ghcr.io/benjsicam/react-golang-graphql-micr
 kubectl apply -k .
 ```
 
-`kubectl diff -k .` shows what would change first. The `.env` files are git-ignored. In production, an operator such as External Secrets or Sealed Secrets is a better source for the `database`, `cache`, `entity-cache`, `jwt` and `smtp` Secrets than files on disk.
+`kubectl diff -k .` shows what would change first. The `.env` files are git-ignored. In production, an operator such as External Secrets or Sealed Secrets is a better source for the `database`, `cache`, `entity-cache`, `jwt`, `smtp` and `opensearch` Secrets than files on disk.
 
 Postgres and Redis are not part of these manifests: use managed services or their own operators/charts, and point the `database`, `cache` and `entity-cache` secrets at them. The two Redis secrets name two different instances, because they need opposite eviction policies:
 
 * `cache` (api-gateway): rate limits, refresh sessions, per-account token versions, password reset tokens and subscriptions. Set `maxmemory-policy noeviction`: an evicted token version would make revoked tokens valid again, and an evicted rate limit count would reset the limit.
 * `entity-cache` (users-svc, posts-svc, comments-svc): the read cache of records by id. Set a `maxmemory` and `maxmemory-policy allkeys-lru`, and no persistence: everything in it can be read again from Postgres. `CACHE_TTL_SECONDS` in each service's `config.env` sets how long a record stays cached. In the `database` secret, `DB_HOST` stays `pgbouncer` and `DB_DIRECT_HOST`/`DB_DIRECT_PORT` name the Postgres server (see below).
+
+OpenSearch is not part of these manifests either: use a managed service (Amazon OpenSearch Service, Aiven, ...) or the [OpenSearch Kubernetes operator](https://github.com/opensearch-project/opensearch-k8s-operator), version 3, and put its address and credentials in the `opensearch` secret (`OPENSEARCH_URL`, `OPENSEARCH_USERNAME`, `OPENSEARCH_PASSWORD`). Only search-svc uses it. Nothing in it needs a backup: search-svc creates the index when it is missing and fills it from the services' databases. Give search-svc's pods egress to it if your egress is restricted. While it is down, only searches fail: search-svc stops being ready, the gateway answers `search` with `SERVICE_UNAVAILABLE`, and the changes wait in the services' databases until it is back.
 
 ## Web app
 
@@ -102,6 +105,7 @@ Starting requests, sized from what each service does (users-svc idles at about 5
 | posts-svc    | 100m        | 256Mi                    | 192Mi - 768Mi    | 1-3 / 2-4 / 3-12          |
 | comments-svc | 100m        | 256Mi                    | 192Mi - 768Mi    | 1-3 / 2-4 / 3-12          |
 | mailer-svc   | 50m         | 160Mi                    | 128Mi - 512Mi    | 1-2 / 2-3 / 2-4           |
+| search-svc   | 100m        | 192Mi                    | 128Mi - 512Mi    | 1-2 / 2-4 / 3-10          |
 | pgbouncer    | 50m         | 64Mi (limit 128Mi)       | none             | 1 / 2 / 3 (fixed)         |
 
 The gateway gets the most CPU because it parses and validates every GraphQL query, verifies JWTs, hashes passwords with bcrypt and fans out to every service.
@@ -129,4 +133,4 @@ To see what the VPA would do to CPU as well without letting it act, add a second
 ## Known limits
 
 * **gRPC load balancing.** The gateway keeps one long-lived HTTP/2 connection to each service's ClusterIP, so pods the HPA adds to a backend get no traffic from gateway pods that were already connected. Either run a mesh that balances per request (Istio, Linkerd, Cilium) or set `grpc.max_connection_age_ms` on the services' gRPC servers so clients reconnect periodically.
-* The gateway's `/readyz` fails when any backend is down, which takes every gateway pod out of rotation at once. That keeps errors explicit, but you may prefer readiness on the gateway alone and per-field errors for the failing backend.
+* The gateway's `/readyz` fails when any backend but search-svc is down, which takes every gateway pod out of rotation at once. That keeps errors explicit, but you may prefer readiness on the gateway alone and per-field errors for the failing backend.

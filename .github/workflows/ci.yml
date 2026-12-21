@@ -19,6 +19,22 @@ jobs:
   go:
     name: Test Go services and gateway
     runs-on: ubuntu-latest
+    # search-svc's integration tests run against a real OpenSearch (make test-integration)
+    services:
+      opensearch:
+        image: opensearchproject/opensearch:3.10.1
+        env:
+          discovery.type: single-node
+          DISABLE_SECURITY_PLUGIN: "true"
+          DISABLE_INSTALL_DEMO_CONFIG: "true"
+          OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd "curl -fs http://localhost:9200/_cluster/health?wait_for_status=yellow"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v7
 
@@ -30,6 +46,7 @@ jobs:
         run: |
           go vet ./...
           go vet -tags e2e ./api-gateway/e2e
+          go vet -tags integration ./microservices/search-svc
 
       - name: Modules are tidy
         run: |
@@ -65,6 +82,9 @@ jobs:
 
       - name: Unit tests
         run: go test -race -coverprofile=coverage.out ./...
+
+      - name: search-svc against OpenSearch
+        run: make test-integration TEST_OPENSEARCH_URL=http://localhost:9200
 
       - name: Known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

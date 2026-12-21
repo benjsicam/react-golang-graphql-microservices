@@ -21,6 +21,7 @@ package telemetry
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -250,4 +251,19 @@ func InstrumentRedis(client redis.UniversalClient) error {
 		// Connections are dialed by the pool, outside any request
 		redisotel.WithDialFilter(true),
 	)
+}
+
+// Untraced is a context whose spans are not sampled, under the parent-based samplers (the default): for the work that
+// runs every second or so whatever users do, such as reading the search feeds, whose spans would drown the traces that
+// matter. Its parent is a span context that no span recorded, with ids of its own so that it is valid.
+func Untraced(ctx context.Context) context.Context {
+	var (
+		traceID trace.TraceID
+		spanID  trace.SpanID
+	)
+
+	_, _ = rand.Read(traceID[:])
+	_, _ = rand.Read(spanID[:])
+
+	return trace.ContextWithSpanContext(ctx, trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: spanID}))
 }

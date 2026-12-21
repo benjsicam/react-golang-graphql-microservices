@@ -1,6 +1,6 @@
 # Go GraphQL microservices blog
 
-Go: a gqlgen GraphQL gateway and gRPC microservices (users, posts, comments, mailer) in one module, pgx and PostgreSQL behind PgBouncer, Redis, a React web app. The API is GraphQL (schema first, gqlgen).
+Go: a gqlgen GraphQL gateway and gRPC microservices (users, posts, comments, search, mailer) in one module, pgx and PostgreSQL behind PgBouncer, Redis, OpenSearch, a React web app. The API is GraphQL (schema first, gqlgen).
 
 This repository is one of four implementations of the same blog, with `react-nestjs-rest-microservices`, `react-nestjs-graphql-microservices` and `react-golang-rest-microservices`. They keep the same behaviour,
 limits and conventions, listed below. When you change one of them here, make the same change in the other three, or say why not.
@@ -9,7 +9,7 @@ limits and conventions, listed below. When you change one of them here, make the
 
 - `api-gateway/graph`: the resolvers (`*.resolvers.go`), `inputs.go` (input limits), `visibility.go` (who may see a post or its comments); `api-gateway/schema.graphql` is the schema
 - `api-gateway/internal`: `gqlerr` (error codes and messages), `auth`, `server` (HTTP, CORS, CSRF), `limits` (query size and depth), `pubsub`, `loaders`
-- `microservices/*-svc`: the gRPC services, each with its SQL migrations in `migrations/`
+- `microservices/*-svc`: the gRPC services, each with its SQL migrations in `migrations/`; `search-svc` keeps the OpenSearch index (`index.json`, aliases) from the other services' change feeds (`internal/searchfeed`) and runs the queries
 - `internal`: what every service shares: `logging`, `telemetry`, `store`, `entitycache`, `database`, `grpcserver`, `rpcerr`
 - `_proto`, `gen/proto`: the .proto files and the Go code generated from them (`make proto`; `make proto-docs` regenerates `docs/proto/docs.md`)
 - `web-app`: React app; `src/app/limits.constants.ts` mirrors the gateway's limits
@@ -17,11 +17,12 @@ limits and conventions, listed below. When you change one of them here, make the
 ## Commands
 
 - `make test`: Go unit tests with the race detector, and the web app's tests
+- `make test-integration TEST_OPENSEARCH_URL=http://localhost:9200`: search-svc against a real OpenSearch
 - `make e2e`: the end-to-end suite (`api-gateway/e2e`) against a running stack (`make docker-start`), every service included
 - `make lint`, `make fmt`, `make vuln`: go vet, golangci-lint (`.golangci.yml`) and gofmt, and the web app's ESLint; formatting; govulncheck and npm audit
 - `make generate`, `make schema`: regenerate the gRPC and GraphQL code, and the web app's GraphQL types (CI fails when they are stale)
 
-CI runs `go mod tidy`, go vet, gofmt, golangci-lint, the race detector, govulncheck, generated code being current, the web app's lint, type check, tests and `npm audit --omit=dev --audit-level=high`, and the end-to-end suite against the stack in Docker Compose. Dependabot opens weekly grouped updates for every ecosystem.
+CI runs `go mod tidy`, go vet, gofmt, golangci-lint, the race detector, search-svc's integration tests against OpenSearch, govulncheck, generated code being current, the web app's lint, type check, tests and `npm audit --omit=dev --audit-level=high`, and the end-to-end suite against the stack in Docker Compose. Dependabot opens weekly grouped updates for every ecosystem.
 
 ## Shared rules
 
@@ -38,6 +39,7 @@ The gateway refuses a longer value with `BAD_USER_INPUT`, and the web app's form
 | post title | 1 to 200 characters |
 | post body | at most 20000 characters |
 | comment | 1 to 2000 characters |
+| search query | 1 to 200 characters |
 
 ### Drafts and their comments
 
@@ -56,6 +58,23 @@ The gateway refuses a longer value with `BAD_USER_INPUT`, and the web app's form
 - Deleting an account deletes the comments on the user's posts, the user's comments, the user's posts, then the user;
   then it clears the auth cookies and revokes every session.
 - A cascade step that fails after the main delete is logged with the ids, not returned to the client.
+
+### Search
+
+- One search operation (`GET /search` in the REST APIs, the `search` query in the GraphQL ones) over posts, comments and
+  users, answered by search-svc from OpenSearch: an index versioned by its mapping (`blog-search-v<n>`) behind a read
+  alias and a write alias, filled again and swapped in at once when the mapping changes.
+- Users are found by name only: emails are never indexed.
+- Every document carries `draft` and `owner` (a post: unpublished, its author; a comment: its post's `postDraft` and
+  `postAuthor`), and a search matches drafts only for their owner. The gateway checks each record it returns again.
+- users-svc, posts-svc and comments-svc record every change to a searchable field in a `search_outbox` table, from a
+  trigger, in the change's own transaction, and serve it as a feed (`SearchFeedService`). search-svc indexes each change
+  with its sequence as an external version and acknowledges only what it indexed, so no change is lost or applied out of
+  order.
+- Searches are rate limited per client address (120 a minute). While OpenSearch is down only search fails
+  (`SERVICE_UNAVAILABLE`), and the gateway's readiness leaves search-svc out.
+- Each OpenSearch request is a client span named after its operation and index, never with the query's text; the feeds'
+  polls are not traced.
 
 ### Errors
 

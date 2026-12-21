@@ -48,4 +48,10 @@ dump.rdb
 /comments-svc
 /mailer-svc
 /posts-svc
+/search-svc
 /users-svc
+# and in a service's own folder (go build . there)
+/microservices/*/*-svc
+
+# The web app's coverage report (npm run test:coverage)
+/web-app/coverage/

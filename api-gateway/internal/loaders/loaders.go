@@ -32,8 +32,9 @@ type contextKey struct{}
 
 // Loaders are the DataLoaders of one operation (or root field, or event).
 type Loaders struct {
-	Users *dataloadgen.Loader[string, *model.User]
-	Posts *dataloadgen.Loader[string, *model.Post]
+	Users    *dataloadgen.Loader[string, *model.User]
+	Posts    *dataloadgen.Loader[string, *model.Post]
+	Comments *dataloadgen.Loader[string, *model.Comment]
 
 	clients     *clients.Clients
 	mu          sync.Mutex
@@ -83,6 +84,20 @@ func New(c *clients.Clients) *Loaders {
 		found := map[string]*model.Post{}
 		for _, edge := range page.GetEdges() {
 			found[edge.GetNode().GetId()] = model.PostFrom(edge.GetNode())
+		}
+
+		return inOrder(ids, found)
+	}, options...)
+
+	loaders.Comments = dataloadgen.NewLoader(func(ctx context.Context, ids []string) ([]*model.Comment, []error) {
+		page, err := c.Comments.FindMany(ctx, byIDs(ids))
+		if err != nil {
+			return nil, []error{err}
+		}
+
+		found := map[string]*model.Comment{}
+		for _, edge := range page.GetEdges() {
+			found[edge.GetNode().GetId()] = model.CommentFrom(edge.GetNode())
 		}
 
 		return inOrder(ids, found)

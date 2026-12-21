@@ -193,6 +193,7 @@ type RateLimit struct {
 //     update clears the count.
 //   - forgotPassword: per client address, and per account, so that nobody can flood an inbox with reset mails.
 //   - resetPassword: per client address.
+//   - search: per client address, since each search is work for OpenSearch.
 var RateLimits = map[string]RateLimit{
 	"loginPerIp":                   {50, 15 * time.Minute},
 	"loginFailuresPerAccountAndIp": {10, 15 * time.Minute},
@@ -203,6 +204,7 @@ var RateLimits = map[string]RateLimit{
 	"forgotPasswordPerIp":          {10, time.Hour},
 	"forgotPasswordPerAccount":     {3, time.Hour},
 	"resetPasswordPerIp":           {20, 15 * time.Minute},
+	"searchPerIp":                  {120, time.Minute},
 }
 
 // A fixed window: the first hit of a window starts its expiry. Returns the count and the time left in the window.

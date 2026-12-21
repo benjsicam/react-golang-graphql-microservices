@@ -9,6 +9,11 @@ import (
 	"strconv"
 )
 
+// A record that a search finds
+type SearchResult interface {
+	IsSearchResult()
+}
+
 type CommentEdge struct {
 	Cursor string   `json:"cursor"`
 	Node   *Comment `json:"node"`
@@ -59,6 +64,19 @@ type ForgotPasswordInput struct {
 	Email EmailAddress `json:"email"`
 }
 
+// A field of a search result, around the parts that match the query
+type Highlight struct {
+	// title, name, body or text
+	Field string           `json:"field"`
+	Parts []*HighlightPart `json:"parts"`
+}
+
+// A part of a highlighted field: the text between two matches, or a match
+type HighlightPart struct {
+	Match bool   `json:"match"`
+	Text  string `json:"text"`
+}
+
 type LoginUserInput struct {
 	Email    EmailAddress `json:"email"`
 	Password string       `json:"password"`
@@ -91,6 +109,22 @@ type ResetPasswordInput struct {
 	NewPassword     string `json:"newPassword"`
 	// The token of the password reset link
 	Token string `json:"token"`
+}
+
+type SearchConnection struct {
+	Edges    []*SearchEdge `json:"edges"`
+	PageInfo *PageInfo     `json:"pageInfo"`
+	// How many records the search finds, on every page
+	TotalCount int `json:"totalCount"`
+}
+
+type SearchEdge struct {
+	Cursor string `json:"cursor"`
+	// The fields of the record that match the query, with the matches marked
+	Highlights []*Highlight `json:"highlights"`
+	Node       SearchResult `json:"node"`
+	// How well the record matches the query, whatever the sort: higher is better
+	Score float64 `json:"score"`
 }
 
 type SignupUserInput struct {
@@ -191,6 +225,120 @@ func (e *QueryMode) UnmarshalJSON(b []byte) error {
 }
 
 func (e QueryMode) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// The order of search results
+type SearchSort string
+
+const (
+	SearchSortNewest    SearchSort = "newest"
+	SearchSortRelevance SearchSort = "relevance"
+)
+
+var AllSearchSort = []SearchSort{
+	SearchSortNewest,
+	SearchSortRelevance,
+}
+
+func (e SearchSort) IsValid() bool {
+	switch e {
+	case SearchSortNewest, SearchSortRelevance:
+		return true
+	}
+	return false
+}
+
+func (e SearchSort) String() string {
+	return string(e)
+}
+
+func (e *SearchSort) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SearchSort(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SearchSort", str)
+	}
+	return nil
+}
+
+func (e SearchSort) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SearchSort) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SearchSort) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// The kinds of records a search finds
+type SearchType string
+
+const (
+	SearchTypeComment SearchType = "comment"
+	SearchTypePost    SearchType = "post"
+	SearchTypeUser    SearchType = "user"
+)
+
+var AllSearchType = []SearchType{
+	SearchTypeComment,
+	SearchTypePost,
+	SearchTypeUser,
+}
+
+func (e SearchType) IsValid() bool {
+	switch e {
+	case SearchTypeComment, SearchTypePost, SearchTypeUser:
+		return true
+	}
+	return false
+}
+
+func (e SearchType) String() string {
+	return string(e)
+}
+
+func (e *SearchType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SearchType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SearchType", str)
+	}
+	return nil
+}
+
+func (e SearchType) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SearchType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SearchType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

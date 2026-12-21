@@ -35,6 +35,8 @@ type Config struct {
 	PostsURL    string
 	CommentsURL string
 	MailerURL   string
+	// search-svc, which only the search query needs: it is left out of the readiness probe
+	SearchURL string
 }
 
 // DefaultGRPCTimeout is how long a call to a microservice may take, unless GRPC_TIMEOUT_MS says otherwise.
@@ -70,6 +72,7 @@ func Load() (*Config, error) {
 		PostsURL:          env.String("POSTS_SVC_URL", ""),
 		CommentsURL:       env.String("COMMENTS_SVC_URL", ""),
 		MailerURL:         env.String("MAILER_SVC_URL", ""),
+		SearchURL:         env.String("SEARCH_SVC_URL", ""),
 	}, nil
 }
 
