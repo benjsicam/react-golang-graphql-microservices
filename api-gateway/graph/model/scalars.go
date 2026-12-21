@@ -80,27 +80,27 @@ func (u *UnsignedInt) UnmarshalGQL(value any) error {
 	case json.Number:
 		parsed, err := v.Float64()
 		if err != nil {
-			return fmt.Errorf("Value is not a number: %v", v)
+			return fmt.Errorf("Value is not a number: %v", v) //nolint:staticcheck // the message GraphQL clients see
 		}
 
 		number = parsed
 	case string:
 		parsed, err := strconv.ParseFloat(v, 64)
 		if err != nil {
-			return fmt.Errorf("Value is not a number: %v", v)
+			return fmt.Errorf("Value is not a number: %v", v) //nolint:staticcheck // the message GraphQL clients see
 		}
 
 		number = parsed
 	default:
-		return fmt.Errorf("Value is not a number: %v", value)
+		return fmt.Errorf("Value is not a number: %v", value) //nolint:staticcheck // the message GraphQL clients see
 	}
 
 	if number != math.Trunc(number) {
-		return fmt.Errorf("Value is not an integer: %v", value)
+		return fmt.Errorf("Value is not an integer: %v", value) //nolint:staticcheck // the message GraphQL clients see
 	}
 
 	if number < 0 || number > math.MaxInt32 {
-		return fmt.Errorf("Value is not a non-negative number: %v", value)
+		return fmt.Errorf("Value is not a non-negative number: %v", value) //nolint:staticcheck // the message GraphQL clients see
 	}
 
 	*u = UnsignedInt(number)

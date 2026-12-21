@@ -1,0 +1,3 @@
+Hi {{line .name}},
+
+This address is now the email of your GraphQL Blog account: use it to log in from now on. Every device that was logged in has been logged out.

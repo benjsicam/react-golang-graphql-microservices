@@ -48,7 +48,7 @@ func TestResource(t *testing.T) {
 
 	attributes := map[string]string{}
 	for _, attribute := range res.Attributes() {
-		attributes[string(attribute.Key)] = attribute.Value.Emit()
+		attributes[string(attribute.Key)] = attribute.Value.String()
 	}
 
 	for key, want := range map[string]string{

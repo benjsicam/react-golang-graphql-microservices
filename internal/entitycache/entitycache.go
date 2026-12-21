@@ -138,21 +138,26 @@ func (c *Cache) ReadMany(ctx context.Context, entity string, ids []string, load 
 	// Only after a miss: not while a record is being written
 	fillable := make(map[string]bool, len(ids))
 
-	for i, value := range values {
+	for i, id := range ids {
+		var value any
+		if i < len(values) {
+			value = values[i]
+		}
+
 		text, ok := value.(string)
 
 		switch {
 		case !ok:
-			missing = append(missing, ids[i])
-			fillable[ids[i]] = true
+			missing = append(missing, id)
+			fillable[id] = true
 		case text == writeGuard:
-			missing = append(missing, ids[i])
+			missing = append(missing, id)
 		default:
 			var record Record
 			if json.Unmarshal([]byte(text), &record) == nil {
 				records = append(records, record)
 			} else {
-				missing = append(missing, ids[i])
+				missing = append(missing, id)
 			}
 		}
 	}
@@ -242,7 +247,7 @@ func (c *Cache) guard(ctx context.Context, entity string, ids []string) error {
 	if err != nil {
 		c.down(err, "Cache unavailable: writes that change cached records are refused")
 
-		return errors.New(rpcerr.CacheUnavailable)
+		return errors.New(rpcerr.CacheUnavailable) //nolint:staticcheck // the sentence clients see
 	}
 
 	c.up()

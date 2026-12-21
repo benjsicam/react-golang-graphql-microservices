@@ -284,7 +284,7 @@ func TestAuthAndProfile(t *testing.T) {
 }
 
 func TestPostsAndComments(t *testing.T) {
-	author, authorID, _ := newUser(t, "Author")
+	author, authorID, authorEmail := newUser(t, "Author")
 	reader, readerID, _ := newUser(t, "Reader")
 
 	created := author.ok(`mutation { createPost(data: { title: "Hello Go", body: "Written in Go", published: true }) { post { id title published author { id } } } }`, nil)
@@ -302,7 +302,7 @@ func TestPostsAndComments(t *testing.T) {
 	if err != nil {
 		t.Fatalf("websocket: %v", err)
 	}
-	defer ws.CloseNow()
+	defer func() { _ = ws.CloseNow() }()
 
 	_ = wsjson.Write(ctx, ws, map[string]any{"type": "connection_init"})
 
@@ -338,6 +338,18 @@ func TestPostsAndComments(t *testing.T) {
 	data := reader.ok(`query($id: ID!) { post(id: $id) { title author { name posts { edges { node { id } } } } comments { edges { node { text author { id } } } } } }`, map[string]any{"id": postID})
 	if path(data, "post", "comments", "edges", 0, "node", "author", "id") != readerID || path(data, "post", "author", "posts", "edges", 0, "node", "id") != postID {
 		t.Fatalf("post: %v", data)
+	}
+
+	// An author's email is theirs alone to read, and so is a visitor's view of it
+	authorOf := `query($id: ID!) { post(id: $id) { author { email } } }`
+	for name, c := range map[string]*client{"another user": reader, "a visitor": newClient(t)} {
+		if email := path(c.ok(authorOf, map[string]any{"id": postID}), "post", "author", "email"); email != nil {
+			t.Fatalf("%s read the author's email: %v", name, email)
+		}
+	}
+
+	if email := path(author.ok(authorOf, map[string]any{"id": postID}), "post", "author", "email"); email != authorEmail {
+		t.Fatalf("the author's own email: %v", email)
 	}
 
 	// Only the author may change a post or a comment
@@ -401,7 +413,7 @@ func TestPostsAndComments(t *testing.T) {
 		}
 	}
 
-	if res := reader.gql(`mutation($post: ID!) { createComment(data: { post: $post, text: "Found it" }) { comment { id } } }`, map[string]any{"post": draftID}); code(res) != "NOT_FOUND" {
+	if res := reader.gql(`mutation($post: ID!) { createComment(data: { post: $post, text: "Found it" }) { comment { id } } }`, map[string]any{"post": draftID}); code(res) != "BAD_USER_INPUT" {
 		t.Fatalf("commented on a draft: %+v", res.Errors)
 	}
 
@@ -439,5 +451,106 @@ func TestPostsAndComments(t *testing.T) {
 
 	if res := reader.gql(`query($id: ID!) { post(id: $id) { id } }`, map[string]any{"id": postID}); code(res) != "NOT_FOUND" {
 		t.Fatalf("deleted post: %+v", res.Errors)
+	}
+}
+
+// The comments of a draft are its author's alone to read; deleting a post deletes its comments, and deleting an
+// account deletes the user's posts and comments, and the comments on those posts.
+func TestDraftCommentsAndCascades(t *testing.T) {
+	author, authorID, _ := newUser(t, "Drafter")
+	reader, readerID, _ := newUser(t, "Commenter")
+
+	created := author.ok(`mutation { createPost(data: { title: "Soon a draft", body: "Then gone", published: true }) { post { id } } }`, nil)
+	postID := path(created, "createPost", "post", "id").(string)
+
+	commented := reader.ok(`mutation($post: ID!) { createComment(data: { post: $post, text: "First" }) { comment { id } } }`, map[string]any{"post": postID})
+	commentID := path(commented, "createComment", "comment", "id").(string)
+
+	const onPost = `query($post: ID!) { commentCount(where: { post: { equals: $post } }) comments(where: { post: { equals: $post } }) { edges { node { id } } } }`
+
+	count := func(c *client) float64 {
+		t.Helper()
+
+		data := c.ok(onPost, map[string]any{"post": postID})
+		if float64(len(path(data, "comments", "edges").([]any))) != data["commentCount"] {
+			t.Fatalf("the list and the count disagree: %v", data)
+		}
+
+		return data["commentCount"].(float64)
+	}
+
+	anonymous := newClient(t)
+
+	if count(reader) != 1 || count(anonymous) != 1 {
+		t.Fatal("the comment of a published post is not visible")
+	}
+
+	author.ok(`mutation($id: ID!) { updatePost(id: $id, data: { published: false }) { post { id } } }`, map[string]any{"id": postID})
+
+	if count(reader) != 0 || count(anonymous) != 0 {
+		t.Fatal("others read the comments of a draft")
+	}
+
+	if count(author) != 1 {
+		t.Fatal("the author of a draft does not see its comments")
+	}
+
+	if data := reader.ok(`query($id: ID!) { user(id: $id) { comments { edges { node { id } } } } }`, map[string]any{"id": readerID}); len(path(data, "user", "comments", "edges").([]any)) != 0 {
+		t.Fatalf("a user's comments include those of another user's draft: %v", data)
+	}
+
+	author.ok(`mutation($id: ID!) { updatePost(id: $id, data: { published: true }) { post { id } } }`, map[string]any{"id": postID})
+
+	if count(reader) != 1 {
+		t.Fatal("publishing a draft again does not show its comments")
+	}
+
+	// Input limits: the same in every implementation of this API
+	for name, query := range map[string]string{
+		"a title over 200 characters":    `mutation { createPost(data: { title: "` + strings.Repeat("t", 201) + `", body: "b", published: true }) { post { id } } }`,
+		"a comment over 2000 characters": `mutation($post: ID!) { createComment(data: { post: $post, text: "` + strings.Repeat("c", 2001) + `" }) { comment { id } } }`,
+		"a blank comment":                `mutation($post: ID!) { createComment(data: { post: $post, text: "" }) { comment { id } } }`,
+		"a name over 100 characters":     `mutation { updateProfile(data: { name: "` + strings.Repeat("n", 101) + `" }) { user { id } } }`,
+	} {
+		if res := reader.gql(query, map[string]any{"post": postID}); code(res) != "BAD_USER_INPUT" {
+			t.Errorf("%s: %+v", name, res.Errors)
+		}
+	}
+
+	// bcrypt reads 72 bytes at most: a longer password is refused rather than cut short (signups are rate limited,
+	// so this changes a password instead)
+	long := strings.Repeat("p", 73)
+	if res := reader.gql(`mutation($password: String!) { updatePassword(data: { currentPassword: "correct horse battery", newPassword: $password, confirmPassword: $password }) { user { id } } }`, map[string]any{"password": long}); code(res) != "BAD_USER_INPUT" {
+		t.Errorf("a password over 72 bytes: %+v", res.Errors)
+	}
+
+	// Deleting the post deletes its comments
+	author.ok(`mutation($id: ID!) { deletePost(id: $id) { count } }`, map[string]any{"id": postID})
+
+	if count(author) != 0 {
+		t.Fatal("the comments of a deleted post remain")
+	}
+
+	if res := reader.gql(`mutation($id: ID!) { deleteComment(id: $id) { count } }`, map[string]any{"id": commentID}); len(res.Errors) == 0 && path(res.Data, "deleteComment", "count") != float64(0) {
+		t.Fatalf("the comment of a deleted post could still be deleted: %v", res.Data)
+	}
+
+	// Deleting an account deletes the user's posts and comments, and the comments others left on those posts
+	kept := author.ok(`mutation { createPost(data: { title: "Mine", body: "Gone with me", published: true }) { post { id } } }`, nil)
+	keptID := path(kept, "createPost", "post", "id").(string)
+	reader.ok(`mutation($post: ID!) { createComment(data: { post: $post, text: "On the author's post" }) { comment { id } } }`, map[string]any{"post": keptID})
+
+	other := reader.ok(`mutation { createPost(data: { title: "The reader's", body: "Stays", published: true }) { post { id } } }`, nil)
+	otherID := path(other, "createPost", "post", "id").(string)
+	author.ok(`mutation($post: ID!) { createComment(data: { post: $post, text: "The author's comment" }) { comment { id } } }`, map[string]any{"post": otherID})
+
+	author.ok(`mutation { deleteAccount { count } }`, nil)
+
+	if data := reader.ok(`query($author: ID!, $posts: [ID!]) { postCount(where: { author: { equals: $author } }) byAuthor: commentCount(where: { author: { equals: $author } }) onPosts: commentCount(where: { post: { in: $posts } }) }`, map[string]any{"author": authorID, "posts": []string{keptID}}); data["postCount"] != float64(0) || data["byAuthor"] != float64(0) || data["onPosts"] != float64(0) {
+		t.Fatalf("a deleted account left records behind: %v", data)
+	}
+
+	if res := reader.gql(`{ me { id } }`, nil); len(res.Errors) > 0 {
+		t.Fatalf("deleting another account signed the reader out: %+v", res.Errors)
 	}
 }

@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"embed"
 	"fmt"
-	"html/template"
+	htmltemplate "html/template"
 	"maps"
 	"math"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+	texttemplate "text/template"
 )
 
 // FieldType is the kind of value a template's field takes.
@@ -30,8 +31,8 @@ type Template struct {
 	Fields  map[string]FieldType
 }
 
-// Templates are the mails the service sends, by name (an .html file in templates/). Only these can be sent: the name
-// is never used as a path otherwise.
+// Templates are the mails the service sends, by name (an .html and a .txt file in templates/). Only these can be sent:
+// the name is never used as a path otherwise.
 var Templates = map[string]Template{
 	"welcome":                {Subject: "Welcome to GraphQL Blog", Fields: map[string]FieldType{"name": Text}},
 	"password-changed":       {Subject: "Your password was changed", Fields: map[string]FieldType{"name": Text}},
@@ -42,48 +43,92 @@ var Templates = map[string]Template{
 	"new-comment":            {Subject: "New comment on your post", Fields: map[string]FieldType{"postAuthor": Text, "commentAuthor": Text, "comment": Text, "post": Text}},
 }
 
-//go:embed templates/*.html
+//go:embed templates/*.html templates/*.txt
 var templateFiles embed.FS
 
-// Renderer renders the templates, each in the layout.
+// Rendered is a mail, ready to send: HTML, and the same text without markup for mail clients that show no HTML (and
+// for spam filters, which distrust HTML-only mail).
+type Rendered struct {
+	Subject string
+	HTML    string
+	Text    string
+}
+
+// Renderer renders the templates: the HTML in the layout, with every value escaped (html/template), so that names and
+// comments typed by users cannot inject markup, and a plain text alternative.
 type Renderer struct {
-	templates map[string]*template.Template
+	html map[string]*htmltemplate.Template
+	text map[string]*texttemplate.Template
+}
+
+func join(values []any, separator string) string {
+	texts := make([]string, len(values))
+	for i, value := range values {
+		texts[i] = fmt.Sprint(value)
+	}
+
+	return strings.Join(texts, separator)
+}
+
+// line is a value on one line of plain text: a line break in a name or a title would otherwise start a paragraph of its
+// own, which would read as the mail's own words.
+func line(value any) string {
+	return strings.Join(strings.Fields(strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(fmt.Sprint(value))), " ")
+}
+
+// quote is text quoted on every line, as mail clients quote, so that no line of it reads as the mail's own words.
+func quote(value any) string {
+	lines := strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(fmt.Sprint(value)), "\n")
+	for i, text := range lines {
+		lines[i] = strings.TrimRight("> "+text, " ")
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 // NewRenderer parses every template once.
 func NewRenderer() (*Renderer, error) {
-	functions := template.FuncMap{"join": func(values []any, separator string) string {
-		texts := make([]string, len(values))
-		for i, value := range values {
-			texts[i] = fmt.Sprint(value)
-		}
+	functions := map[string]any{"join": join, "line": line, "quote": quote}
 
-		return strings.Join(texts, separator)
-	}}
-
-	renderer := &Renderer{templates: make(map[string]*template.Template, len(Templates))}
+	renderer := &Renderer{
+		html: make(map[string]*htmltemplate.Template, len(Templates)),
+		text: make(map[string]*texttemplate.Template, len(Templates)),
+	}
 
 	for name := range Templates {
-		parsed, err := template.New(name).Funcs(functions).ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
+		html, err := htmltemplate.New(name).Funcs(functions).ParseFS(templateFiles, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("template %s: %w", name, err)
 		}
 
-		renderer.templates[name] = parsed
+		text, err := texttemplate.New(name+".txt").Funcs(functions).ParseFS(templateFiles, "templates/"+name+".txt")
+		if err != nil {
+			return nil, fmt.Errorf("template %s: %w", name, err)
+		}
+
+		renderer.html[name] = html
+		renderer.text[name] = text
 	}
 
 	return renderer, nil
 }
 
-// Render is the HTML of a template with its context and subject.
-func (r *Renderer) Render(name string, context map[string]any) (string, error) {
-	var html bytes.Buffer
+// Render renders a template with its context, and sets its subject.
+func (r *Renderer) Render(name string, context map[string]any) (Rendered, error) {
+	subject := Templates[name].Subject
+	context["subject"] = subject
 
-	if err := r.templates[name].ExecuteTemplate(&html, "layout", context); err != nil {
-		return "", err
+	var html, text bytes.Buffer
+
+	if err := r.html[name].ExecuteTemplate(&html, "layout", context); err != nil {
+		return Rendered{}, err
 	}
 
-	return html.String(), nil
+	if err := r.text[name].Execute(&text, context); err != nil {
+		return Rendered{}, err
+	}
+
+	return Rendered{Subject: subject, HTML: html.String(), Text: text.String()}, nil
 }
 
 func isText(value any) bool {

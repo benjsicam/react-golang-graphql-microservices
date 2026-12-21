@@ -35,6 +35,7 @@
     - [CreateCommentInput](#comment-CreateCommentInput)
     - [FindCommentsBatchPayload](#comment-FindCommentsBatchPayload)
     - [FindCommentsPayload](#comment-FindCommentsPayload)
+    - [PostVisibility](#comment-PostVisibility)
     - [UpdateCommentInput](#comment-UpdateCommentInput)
   
     - [CommentsService](#comment-CommentsService)
@@ -432,6 +433,8 @@ it is) is told apart from its zero value (false, 0, &#34;&#34;).
 | createdAt | [string](#string) |  |  |
 | updatedAt | [string](#string) |  |  |
 | version | [int32](#int32) |  |  |
+| postDraft | [bool](#bool) |  | Whether the comment&#39;s post is a draft: the comments of a draft are its author&#39;s alone to read. Named for the draft, not for publishing, so that a comment cached before the field existed reads as visible. |
+| postAuthor | [string](#string) | optional | The author of the comment&#39;s post, who may read it while the post is a draft. |
 
 
 
@@ -465,6 +468,8 @@ it is) is told apart from its zero value (false, 0, &#34;&#34;).
 | text | [string](#string) | optional |  |
 | author | [string](#string) | optional |  |
 | post | [string](#string) | optional |  |
+| postDraft | [bool](#bool) | optional |  |
+| postAuthor | [string](#string) | optional |  |
 
 
 
@@ -496,6 +501,23 @@ it is) is told apart from its zero value (false, 0, &#34;&#34;).
 | ----- | ---- | ----- | ----------- |
 | edges | [CommentEdge](#comment-CommentEdge) | repeated |  |
 | pageInfo | [commons.PageInfo](#commons-PageInfo) |  |  |
+
+
+
+
+
+
+<a name="comment-PostVisibility"></a>
+
+### PostVisibility
+Whether a post is a draft, and who wrote it, for every comment on it.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| post | [string](#string) |  |  |
+| draft | [bool](#bool) |  |  |
+| author | [string](#string) |  |  |
 
 
 
@@ -539,6 +561,7 @@ it is) is told apart from its zero value (false, 0, &#34;&#34;).
 | create | [CreateCommentInput](#comment-CreateCommentInput) | [Comment](#comment-Comment) |  |
 | update | [UpdateCommentInput](#comment-UpdateCommentInput) | [Comment](#comment-Comment) |  |
 | deleteMany | [.commons.Query](#commons-Query) | [.commons.Count](#commons-Count) |  |
+| setPostVisibility | [PostVisibility](#comment-PostVisibility) | [.commons.Count](#commons-Count) | Hides the comments of a post that becomes a draft, or shows them again once it is published, in batches. Changes neither their version nor their updatedAt: the comments themselves have not changed. |
 
  
 

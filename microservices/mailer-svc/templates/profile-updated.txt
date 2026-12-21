@@ -1,0 +1,5 @@
+Hi {{line .name}},
+
+Your GraphQL Blog profile was updated. Changed: {{join .changes ", "}}.
+
+If you did not make this change, change your password, as someone else may have access to your account.

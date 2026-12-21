@@ -8,11 +8,17 @@ import (
 	"github.com/google/uuid"
 )
 
-// TokenTTL is how long tokens last.
-const TokenTTL = 30 * time.Minute
+// How long tokens last: an access token half an hour, and a refresh token two days, so that a session survives two
+// days without a visit (each refresh starting the two days again) while an access token stays short-lived. Each
+// cookie lasts as long as its token.
+const (
+	AccessTokenTTL  = 30 * time.Minute
+	RefreshTokenTTL = 48 * time.Hour
+)
 
 // Claims are what a token says: its account (sub), the account's token version it was issued under (ver), and for a
-// refresh token its session (fam) and itself (jti).
+// refresh token its session (fam) and itself (jti). No email or other personal data: a token can be decoded by anyone
+// who holds it.
 type Claims struct {
 	jwt.RegisteredClaims
 	User    string `json:"user,omitempty"`
@@ -25,18 +31,19 @@ type Signer struct {
 	secret   []byte
 	issuer   string
 	audience string
+	ttl      time.Duration
 	now      func() time.Time
 }
 
-// NewSigner is a signer of tokens with a secret, an issuer and an audience.
-func NewSigner(secret, issuer, audience string) *Signer {
-	return &Signer{secret: []byte(secret), issuer: issuer, audience: audience, now: time.Now}
+// NewSigner is a signer of tokens with a secret, an issuer and an audience, which last ttl.
+func NewSigner(secret, issuer, audience string, ttl time.Duration) *Signer {
+	return &Signer{secret: []byte(secret), issuer: issuer, audience: audience, ttl: ttl, now: time.Now}
 }
 
 // Sign signs claims, adding the issuer, the audience, the issue time and the expiry.
 func (s *Signer) Sign(claims Claims) (string, time.Time, error) {
 	now := s.now()
-	expires := now.Add(TokenTTL)
+	expires := now.Add(s.ttl)
 
 	claims.Issuer = s.issuer
 	if s.audience != "" {

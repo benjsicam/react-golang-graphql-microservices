@@ -42,3 +42,10 @@ web-app/dist/
 
 # Redis snapshots from running Redis locally
 dump.rdb
+
+# Binaries that `go build` writes in the current folder (go build ./microservices/users-svc writes ./users-svc)
+/api-gateway/api-gateway
+/comments-svc
+/mailer-svc
+/posts-svc
+/users-svc

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpb"
@@ -27,6 +28,9 @@ func NewModel(schema string) *query.Model {
 		query.Field{Name: "createdAt", Column: "created_at", Type: query.DateTime},
 		query.Field{Name: "updatedAt", Column: "updated_at", Type: query.DateTime},
 		query.Field{Name: "version", Column: "version", Type: query.Int},
+		// What the gateway keeps here of the comment's post (see SetPostVisibility)
+		query.Field{Name: "postDraft", Column: "post_draft", Type: query.Bool},
+		query.Field{Name: "postAuthor", Column: "post_author", Type: query.UUID, Nullable: true},
 	)
 }
 
@@ -34,7 +38,7 @@ func NewModel(schema string) *query.Model {
 func NewStore(deps service.Dependencies) *store.Store {
 	return store.New(deps.DB, NewModel(deps.Schema), deps.Cache, store.Options{
 		Entity:   "comment",
-		Writable: []string{"text", "author", "post"},
+		Writable: []string{"text", "author", "post", "postDraft", "postAuthor"},
 	})
 }
 
@@ -143,6 +147,8 @@ func (s *Server) Create(ctx context.Context, input *commentpb.CreateCommentInput
 	store.Set(data, "text", input.Text)
 	store.Set(data, "author", input.Author)
 	store.Set(data, "post", input.Post)
+	store.Set(data, "postDraft", input.PostDraft)
+	store.Set(data, "postAuthor", input.PostAuthor)
 
 	row, err := s.store.Create(ctx, data)
 	if err != nil {
@@ -168,21 +174,24 @@ func (s *Server) Update(ctx context.Context, input *commentpb.UpdateCommentInput
 		return nil, rpcerr.PermissionDenied(NotAllowed)
 	}
 
-	comment := input.GetData()
-	data := map[string]any{}
-
-	if comment != nil {
-		store.Set(data, "text", comment.Text)
-		store.Set(data, "author", comment.Author)
-		store.Set(data, "post", comment.Post)
-	}
-
-	row, err := s.store.Update(ctx, input.GetId(), data)
+	row, err := s.store.Update(ctx, input.GetId(), updateData(input.GetData()))
 	if err != nil {
 		return nil, err
 	}
 
 	return toComment(row), nil
+}
+
+// updateData is what an update of a comment changes: its text, as its author edits it. A comment stays on its post and
+// with its author, and its post's visibility is SetPostVisibility's to change, for every comment of the post at once.
+func updateData(comment *commentpb.Comment) map[string]any {
+	data := map[string]any{}
+
+	if comment != nil {
+		store.Set(data, "text", comment.Text)
+	}
+
+	return data
 }
 
 func (s *Server) DeleteMany(ctx context.Context, q *commonspb.Query) (*commonspb.Count, error) {
@@ -213,14 +222,37 @@ func (s *Server) findMany(ctx context.Context, args query.FindMany) (*commentpb.
 	return &commentpb.FindCommentsPayload{Edges: edges, PageInfo: store.ProtoPageInfo(page.PageInfo)}, nil
 }
 
+// SetPostVisibility records, on every comment of a post, whether the post is a draft and who wrote it.
+func (s *Server) SetPostVisibility(ctx context.Context, visibility *commentpb.PostVisibility) (*commonspb.Count, error) {
+	if _, err := uuid.Parse(visibility.GetPost()); err != nil {
+		return nil, rpcerr.Invalid(rpcerr.InvalidData)
+	}
+
+	if _, err := uuid.Parse(visibility.GetAuthor()); err != nil {
+		return nil, rpcerr.Invalid(rpcerr.InvalidData)
+	}
+
+	count, err := s.store.UpdateMany(ctx, map[string]any{"post": visibility.GetPost()}, map[string]any{"postDraft": visibility.GetDraft(), "postAuthor": visibility.GetAuthor()})
+	if err != nil {
+		return nil, err
+	}
+
+	return &commonspb.Count{Count: int32(count)}, nil
+}
+
 func toComment(row store.Row) *commentpb.Comment {
+	// A comment cached before the field existed has none: it reads as visible
+	draft := store.OptionalBool(row, "postDraft")
+
 	return &commentpb.Comment{
-		Id:        store.Text(row, "id"),
-		Text:      store.OptionalText(row, "text"),
-		Author:    store.OptionalText(row, "author"),
-		Post:      store.OptionalText(row, "post"),
-		CreatedAt: store.Text(row, "createdAt"),
-		UpdatedAt: store.Text(row, "updatedAt"),
-		Version:   store.Int(row, "version"),
+		Id:         store.Text(row, "id"),
+		Text:       store.OptionalText(row, "text"),
+		Author:     store.OptionalText(row, "author"),
+		Post:       store.OptionalText(row, "post"),
+		CreatedAt:  store.Text(row, "createdAt"),
+		UpdatedAt:  store.Text(row, "updatedAt"),
+		Version:    store.Int(row, "version"),
+		PostDraft:  draft != nil && *draft,
+		PostAuthor: store.OptionalText(row, "postAuthor"),
 	}
 }

@@ -37,6 +37,8 @@ models:
     model:
       - github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model.User
     fields:
+      email:
+        resolver: true
       posts:
         resolver: true
       comments:

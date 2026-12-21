@@ -1,0 +1,5 @@
+Hi {{line .postAuthor}},
+
+{{line .commentAuthor}} commented on your post "{{line .post}}":
+
+{{quote .comment}}

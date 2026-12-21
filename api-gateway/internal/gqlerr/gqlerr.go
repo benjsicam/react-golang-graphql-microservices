@@ -41,6 +41,7 @@ const (
 	MixedPaging          = "Page forward with first and after, or backward with last and before."
 	PasswordTooShort     = "Password must be at least 8 characters."
 	PasswordTooLong      = "Password must be at most 72 bytes."
+	PostNotFound         = "Post not found."
 	RecordNotFound       = "Record not found."
 	ResetPasswordFailed  = "Error resetting password. Kindly check your passwords."
 	TooManyAttempts      = "Too many attempts. Try again later."
@@ -65,8 +66,8 @@ var grpcCodes = map[codes.Code]string{
 	codes.Aborted:            Conflict,
 }
 
-// Exposed is an error shown to the client as it is, with its code.
-type Exposed struct {
+// ExposedError is an error shown to the client as it is, with its code.
+type ExposedError struct {
 	Message    string
 	Code       string
 	Extensions map[string]any
@@ -75,27 +76,27 @@ type Exposed struct {
 	Headers    map[string]string
 }
 
-func (e *Exposed) Error() string { return e.Message }
+func (e *ExposedError) Error() string { return e.Message }
 
 // UserInput is an error caused by what the client sent.
 func UserInput(message string) error {
-	return &Exposed{Message: message, Code: BadUserInput}
+	return &ExposedError{Message: message, Code: BadUserInput}
 }
 
 // NotFound is a record that does not exist, as the microservices' NOT_FOUND shows it to clients.
 func NotFound() error {
-	return &Exposed{Message: RecordNotFound, Code: NotFoundCode}
+	return &ExposedError{Message: RecordNotFound, Code: NotFoundCode}
 }
 
 // NotAuthenticated is the error of an operation that needs a signed-in user, or a valid refresh token.
 func NotAuthenticated() error {
-	return &Exposed{Message: Unauthorized, Code: Unauthenticated}
+	return &ExposedError{Message: Unauthorized, Code: Unauthenticated}
 }
 
 // RateLimited is the error of a request over a limit: the same whichever limit was hit, and whether or not the account
 // exists. The HTTP status is 429, with Retry-After.
 func RateLimited(retryAfter int) error {
-	return &Exposed{
+	return &ExposedError{
 		Message:    TooManyAttempts,
 		Code:       TooManyRequests,
 		Extensions: map[string]any{"retryAfter": retryAfter},
@@ -106,13 +107,19 @@ func RateLimited(retryAfter int) error {
 
 // IsNotAuthenticated tells whether err is UNAUTHENTICATED: no valid access token.
 func IsNotAuthenticated(err error) bool {
-	var exposed *Exposed
+	var exposed *ExposedError
 
 	return errors.As(err, &exposed) && exposed.Code == Unauthenticated
 }
 
-// IsNotFound is whether an error is a microservice's answer that the record does not exist.
+// IsNotFound is whether an error says that the record does not exist: a microservice's NOT_FOUND, or NotFound (such as
+// a post the viewer may not see).
 func IsNotFound(err error) bool {
+	var exposed *ExposedError
+	if errors.As(err, &exposed) {
+		return exposed.Code == NotFoundCode
+	}
+
 	return status.Code(err) == codes.NotFound
 }
 
@@ -125,7 +132,7 @@ func Presenter(logger *slog.Logger, production bool) graphql.ErrorPresenterFunc 
 	return func(ctx context.Context, err error) *gqlerror.Error {
 		presented := graphql.DefaultErrorPresenter(ctx, err)
 
-		var exposed *Exposed
+		var exposed *ExposedError
 		if errors.As(err, &exposed) {
 			presented.Message = exposed.Message
 			presented.Extensions = map[string]any{"code": exposed.Code}

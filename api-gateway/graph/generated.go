@@ -235,6 +235,8 @@ type SubscriptionResolver interface {
 type UserResolver interface {
 	Comments(ctx context.Context, obj *model.User, after *string, before *string, first *int, last *int, orderBy []map[string]any, q *string, where map[string]any) (*model.CommentsConnection, error)
 
+	Email(ctx context.Context, obj *model.User) (*model.EmailAddress, error)
+
 	Posts(ctx context.Context, obj *model.User, after *string, before *string, first *int, last *int, orderBy []map[string]any, q *string, where map[string]any) (*model.PostsConnection, error)
 }
 
@@ -1338,7 +1340,9 @@ type User {
   age: UnsignedInt
   comments(after: String, before: String, first: Int, last: Int, orderBy: [CommentOrderByInput!], q: String, where: CommentWhereInput): CommentsConnection
   createdAt: DateTime!
-  email: EmailAddress!
+
+  """Only to the user themselves: null for anyone else, so that the API does not hand out every member's email"""
+  email: EmailAddress
   id: ID!
   name: String!
   posts(after: String, before: String, first: Int, last: Int, orderBy: [PostOrderByInput!], q: String, where: PostWhereInput): PostsConnection
@@ -4977,18 +4981,18 @@ func (ec *executionContext) _User_email(ctx context.Context, field graphql.Colle
 			return ec.fieldContext_User_email(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.Email, nil
+			return ec.Resolvers.User().Email(ctx, obj)
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v model.EmailAddress) graphql.Marshaler {
-			return ec.marshalNEmailAddress2githubᚗcomᚋbenjsicamᚋreactᚑgolangᚑgraphqlᚑmicroservicesᚋapiᚑgatewayᚋgraphᚋmodelᚐEmailAddress(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *model.EmailAddress) graphql.Marshaler {
+			return ec.marshalOEmailAddress2ᚖgithubᚗcomᚋbenjsicamᚋreactᚑgolangᚑgraphqlᚑmicroservicesᚋapiᚑgatewayᚋgraphᚋmodelᚐEmailAddress(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_User_email(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("User", field, false, false, "EmailAddress")
+	return graphql.NewScalarFieldContext("User", field, true, true, "EmailAddress")
 }
 
 func (ec *executionContext) _User_id(ctx context.Context, field graphql.CollectedField, obj *model.User) (ret graphql.Marshaler) {
@@ -8952,10 +8956,11 @@ func (ec *executionContext) _User(ctx context.Context, sel ast.SelectionSet, obj
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "email":
-			out.Values[i] = ec._User_email(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._User_email(ctx, field, obj)
+				})
 		case "id":
 			out.Values[i] = ec._User_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -10071,6 +10076,22 @@ func (ec *executionContext) unmarshalODateTimeFilter2map(ctx context.Context, v 
 	}
 	res, err := ec.unmarshalInputDateTimeFilter(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOEmailAddress2ᚖgithubᚗcomᚋbenjsicamᚋreactᚑgolangᚑgraphqlᚑmicroservicesᚋapiᚑgatewayᚋgraphᚋmodelᚐEmailAddress(ctx context.Context, v any) (*model.EmailAddress, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(model.EmailAddress)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOEmailAddress2ᚖgithubᚗcomᚋbenjsicamᚋreactᚑgolangᚑgraphqlᚑmicroservicesᚋapiᚑgatewayᚋgraphᚋmodelᚐEmailAddress(ctx context.Context, sel ast.SelectionSet, v *model.EmailAddress) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) marshalOErrorPayload2ᚕᚖgithubᚗcomᚋbenjsicamᚋreactᚑgolangᚑgraphqlᚑmicroservicesᚋapiᚑgatewayᚋgraphᚋmodelᚐErrorPayload(ctx context.Context, sel ast.SelectionSet, v []*model.ErrorPayload) graphql.Marshaler {

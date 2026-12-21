@@ -10,6 +10,7 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/querybuild"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 )
 
 // Users is a page of users.
@@ -71,13 +72,20 @@ func (r *queryResolver) Me(ctx context.Context) (*model.User, error) {
 		return nil, err
 	}
 
-	return model.UserFrom(found), nil
+	me := model.UserFrom(found)
+	me.Own = true
+
+	return me, nil
 }
 
 // UpdateProfile changes the signed-in user's name and age, and mails them which changed.
 func (r *mutationResolver) UpdateProfile(ctx context.Context, data model.UpdateProfileInput) (*model.UserPayload, error) {
 	user, err := r.Auth.CurrentUser(ctx)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := checkAll(checkLength("name", data.Name, MaxNameLength, 1), checkAge(data.Age)); err != nil {
 		return nil, err
 	}
 
@@ -112,7 +120,7 @@ func (r *mutationResolver) UpdateProfile(ctx context.Context, data model.UpdateP
 		r.Mailer.Send(ctx, "profile-updated", string(result.Email), map[string]any{"name": result.Name, "changes": changes})
 	}
 
-	return &model.UserPayload{User: result}, nil
+	return ownAccount(result), nil
 }
 
 // UpdateEmail changes the signed-in user's email, after checking their password. Every other session ends.
@@ -124,6 +132,10 @@ func (r *mutationResolver) UpdateEmail(ctx context.Context, data *model.UpdateEm
 
 	if data == nil {
 		return nil, gqlerr.UserInput(gqlerr.UpdateEmailFailed)
+	}
+
+	if err := checkLength("email", emailText(data.Email), MaxEmailLength, 0); err != nil {
+		return nil, err
 	}
 
 	if err := r.Auth.RateLimiter.Consume(ctx, auth.Hit{Name: "passwordCheckPerAccount", Key: user.ID}); err != nil {
@@ -158,7 +170,7 @@ func (r *mutationResolver) UpdateEmail(ctx context.Context, data *model.UpdateEm
 
 	result := model.UserFrom(updated)
 
-	if err := r.Auth.RateLimiter.Reset(ctx, "passwordCheckPerAccount", user.ID); err != nil {
+	if err := r.Auth.RateLimiter.Reset(ctx, auth.Hit{Name: "passwordCheckPerAccount", Key: user.ID}); err != nil {
 		return nil, err
 	}
 
@@ -170,7 +182,7 @@ func (r *mutationResolver) UpdateEmail(ctx context.Context, data *model.UpdateEm
 	r.Mailer.Send(ctx, "email-changed", string(result.Email), map[string]any{"name": result.Name})
 	r.Mailer.Send(ctx, "email-changed-previous", previousEmail, map[string]any{"name": result.Name})
 
-	return &model.UserPayload{User: result}, nil
+	return ownAccount(result), nil
 }
 
 // UpdatePassword changes the signed-in user's password, after checking the current one. Every other session ends.
@@ -209,7 +221,7 @@ func (r *mutationResolver) UpdatePassword(ctx context.Context, data *model.Updat
 
 	result := model.UserFrom(updated)
 
-	if err := r.Auth.RateLimiter.Reset(ctx, "passwordCheckPerAccount", user.ID); err != nil {
+	if err := r.Auth.RateLimiter.Reset(ctx, auth.Hit{Name: "passwordCheckPerAccount", Key: user.ID}); err != nil {
 		return nil, err
 	}
 
@@ -219,7 +231,7 @@ func (r *mutationResolver) UpdatePassword(ctx context.Context, data *model.Updat
 
 	r.Mailer.Send(ctx, "password-changed", string(result.Email), map[string]any{"name": result.Name})
 
-	return &model.UserPayload{User: result}, nil
+	return ownAccount(result), nil
 }
 
 // DeleteAccount deletes the signed-in user's account.
@@ -229,9 +241,29 @@ func (r *mutationResolver) DeleteAccount(ctx context.Context) (*model.DeleteAcco
 		return nil, err
 	}
 
+	// Everything the account wrote goes first: the comments on its posts, its comments and its posts. Each step can run
+	// again, and the account goes last, so that a failure part way leaves it in place for a retry
+	for _, where := range []map[string]any{{"postAuthor": user.ID}, {"author": user.ID}} {
+		if _, err := r.Clients.Comments.DeleteMany(ctx, &commonspb.Query{Where: querybuild.Encode(where)}); err != nil {
+			return nil, err
+		}
+	}
+
+	if _, err := r.Clients.Posts.DeleteMany(ctx, &commonspb.Query{Where: querybuild.Encode(map[string]any{"author": user.ID})}); err != nil {
+		return nil, err
+	}
+
 	count, err := r.Clients.Users.DeleteMany(ctx, &commonspb.Query{Where: querybuild.Encode(map[string]any{"id": user.ID})})
 	if err != nil {
 		return nil, err
+	}
+
+	// The account is gone by then: the cookies are cleared, and its sessions revoked, whatever happens, even when the
+	// client has gone
+	r.Auth.ClearCookies(ctx)
+
+	if err := r.Auth.RevokeSessions(context.WithoutCancel(ctx), user.ID); err != nil {
+		r.Logger.ErrorContext(ctx, "Failed to revoke the sessions of a deleted account", logging.Err(err))
 	}
 
 	return &model.DeleteAccountPayload{Count: ptr(int(count.GetCount()))}, nil
@@ -259,6 +291,25 @@ func (r *mutationResolver) revokeOtherSessions(ctx context.Context, user *model.
 	return r.Auth.PasswordResets.Revoke(ctx, user.ID)
 }
 
+// Email is the user's email, to the user themselves only: anyone else gets null, so that the API does not hand out
+// every member's email.
+func (r *userResolver) Email(ctx context.Context, obj *model.User) (*model.EmailAddress, error) {
+	if obj.Own {
+		return &obj.Email, nil
+	}
+
+	viewer, err := r.viewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if viewer == nil || viewer.ID != obj.ID {
+		return nil, nil
+	}
+
+	return &obj.Email, nil
+}
+
 // Posts are the user's posts that the viewer may see: their drafts only to themselves.
 func (r *userResolver) Posts(ctx context.Context, obj *model.User, after *string, before *string, first *int, last *int, orderBy []map[string]any, q *string, where map[string]any) (*model.PostsConnection, error) {
 	visible, err := r.visiblePosts(ctx)
@@ -276,7 +327,13 @@ func (r *userResolver) Posts(ctx context.Context, obj *model.User, after *string
 
 // Comments are the user's comments.
 func (r *userResolver) Comments(ctx context.Context, obj *model.User, after *string, before *string, first *int, last *int, orderBy []map[string]any, q *string, where map[string]any) (*model.CommentsConnection, error) {
-	query, err := querybuild.FindMany([]map[string]any{querybuild.Search("text", q), where}, orderBy, querybuild.Connection{First: first, Last: last, Before: before, After: after})
+	// The comments on published posts, and on the viewer's own drafts
+	visible, err := r.visibleComments(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	query, err := querybuild.FindMany([]map[string]any{visible, querybuild.Search("text", q), where}, orderBy, querybuild.Connection{First: first, Last: last, Before: before, After: after})
 	if err != nil {
 		return nil, err
 	}

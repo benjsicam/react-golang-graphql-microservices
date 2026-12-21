@@ -50,7 +50,7 @@ func (Extension) MutateOperationParameters(_ context.Context, params *graphql.Ra
 
 	doc, err := parser.ParseQuery(&ast.Source{Input: params.Query})
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // gqlgen reports the syntax error
 	}
 
 	var op *ast.OperationDefinition

@@ -11,11 +11,17 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/querybuild"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpb"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 )
 
-// Comments is a page of comments.
+// Comments is a page of the comments the viewer may see: those of published posts, and those of their own drafts.
 func (r *queryResolver) Comments(ctx context.Context, after *string, before *string, first *int, last *int, orderBy []map[string]any, q *string, where map[string]any) (*model.CommentsConnection, error) {
-	query, err := querybuild.FindMany([]map[string]any{querybuild.Search("text", q), where}, orderBy, querybuild.Connection{First: first, Last: last, Before: before, After: after})
+	visible, err := r.visibleComments(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	query, err := querybuild.FindMany([]map[string]any{visible, querybuild.Search("text", q), where}, orderBy, querybuild.Connection{First: first, Last: last, Before: before, After: after})
 	if err != nil {
 		return nil, err
 	}
@@ -28,9 +34,14 @@ func (r *queryResolver) Comments(ctx context.Context, after *string, before *str
 	return model.CommentsConnectionFrom(page), nil
 }
 
-// CommentCount is how many comments match.
+// CommentCount is how many of the comments the viewer may see match.
 func (r *queryResolver) CommentCount(ctx context.Context, q *string, where map[string]any) (int, error) {
-	count, err := r.Clients.Comments.Count(ctx, &commonspb.Query{Where: querybuild.Where(querybuild.Search("text", q), where)})
+	visible, err := r.visibleComments(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := r.Clients.Comments.Count(ctx, &commonspb.Query{Where: querybuild.Where(visible, querybuild.Search("text", q), where)})
 	if err != nil {
 		return 0, err
 	}
@@ -38,27 +49,46 @@ func (r *queryResolver) CommentCount(ctx context.Context, q *string, where map[s
 	return int(count.GetCount()), nil
 }
 
-// CreateComment comments on a post the user may see (NOT_FOUND for another user's draft, or no post), and announces
-// the comment to commentAdded.
+// CreateComment comments on a post the user may see ("Post not found." for another user's draft, or no post), and
+// announces the comment to commentAdded.
 func (r *mutationResolver) CreateComment(ctx context.Context, data model.CreateCommentInput) (*model.CommentPayload, error) {
 	user, err := r.Auth.CurrentUser(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	if _, err := r.postByID(ctx, data.Post); err != nil {
+	if err := checkLength("text", &data.Text, MaxCommentLength, 1); err != nil {
 		return nil, err
 	}
 
-	created, err := r.Clients.Comments.Create(ctx, &commentpb.CreateCommentInput{Text: &data.Text, Post: &data.Post, Author: &user.ID})
+	// Only on a post the user can see: another user's draft is refused as if there were no post
+	post, err := r.postByID(ctx, data.Post)
+	if gqlerr.IsNotFound(err) {
+		return nil, gqlerr.UserInput(gqlerr.PostNotFound)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	draft := !post.Published
+
+	created, err := r.Clients.Comments.Create(ctx, &commentpb.CreateCommentInput{Text: &data.Text, Post: &data.Post, Author: &user.ID, PostDraft: &draft, PostAuthor: &post.Author})
 	if err != nil {
 		return nil, err
 	}
 
 	comment := model.CommentFrom(created)
 
-	if err := r.PubSub.Publish(ctx, pubsub.CommentAdded, comment); err != nil {
+	// The post may have been unpublished, or published, meanwhile: its comments were hidden or shown before this one
+	// existed
+	if err := r.recheckCommentVisibility(ctx, comment); err != nil {
 		return nil, err
+	}
+
+	// The comment is saved by then: a failure to announce it is logged, so that a retry does not post it twice
+	if err := r.PubSub.Publish(ctx, pubsub.CommentAdded, comment); err != nil {
+		r.Logger.ErrorContext(ctx, "Failed to announce a new comment", logging.Err(err))
 	}
 
 	return &model.CommentPayload{Comment: comment}, nil
@@ -68,6 +98,10 @@ func (r *mutationResolver) CreateComment(ctx context.Context, data model.CreateC
 func (r *mutationResolver) UpdateComment(ctx context.Context, data model.UpdateCommentInput, id string) (*model.CommentPayload, error) {
 	user, err := r.Auth.CurrentUser(ctx)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := checkLength("text", data.Text, MaxCommentLength, 1); err != nil {
 		return nil, err
 	}
 
@@ -110,7 +144,8 @@ func (r *subscriptionResolver) CommentAdded(ctx context.Context, post string) (<
 		return nil, gqlerr.NotFound()
 	}
 
-	return pubsub.Subscribe(ctx, r.PubSub, pubsub.CommentAdded, func(comment *model.Comment) bool { return comment.Post == post })
+	// Open to everyone once subscribed: a comment on a draft is its author's alone
+	return pubsub.Subscribe(ctx, r.PubSub, pubsub.CommentAdded, func(comment *model.Comment) bool { return comment.Post == post && !comment.PostDraft })
 }
 
 // Author is the comment's author.

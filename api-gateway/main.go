@@ -98,6 +98,16 @@ func main() {
 	// Canceled on shutdown, which ends the subscriptions: http.Server.Shutdown does not close hijacked connections
 	base, cancel := context.WithCancel(context.Background())
 
+	// Comments from before they carried their post's visibility, brought in line in the background until shutdown: it
+	// ends before the clients it calls are closed
+	backfilled := make(chan struct{})
+
+	go func() {
+		defer close(backfilled)
+
+		resolver.RunCommentVisibilityBackfill(base)
+	}()
+
 	httpServer := &http.Server{
 		Addr:              net.JoinHostPort("", cfg.Port),
 		Handler:           router,
@@ -135,6 +145,7 @@ func main() {
 	}
 
 	mail.Wait()
+	<-backfilled
 	_ = subscriptions.Close()
 	backends.Close()
 	_ = rdb.Close()
@@ -149,7 +160,7 @@ func main() {
 func healthcheck() int {
 	client := &http.Client{Timeout: 3 * time.Second}
 
-	response, err := client.Get(fmt.Sprintf("http://localhost:%s%s", env.String("GRAPHQL_PORT", "3000"), server.ReadinessPath))
+	response, err := client.Get(fmt.Sprintf("http://localhost:%s%s", env.String("GRAPHQL_PORT", "3000"), server.ReadinessPath)) //nolint:noctx // a one-off probe of a local address
 	if err != nil {
 		return 1
 	}

@@ -20,14 +20,15 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	CommentsService_FindMany_FullMethodName      = "/comment.CommentsService/findMany"
-	CommentsService_FindManyBatch_FullMethodName = "/comment.CommentsService/findManyBatch"
-	CommentsService_FindUnique_FullMethodName    = "/comment.CommentsService/findUnique"
-	CommentsService_FindFirst_FullMethodName     = "/comment.CommentsService/findFirst"
-	CommentsService_Count_FullMethodName         = "/comment.CommentsService/count"
-	CommentsService_Create_FullMethodName        = "/comment.CommentsService/create"
-	CommentsService_Update_FullMethodName        = "/comment.CommentsService/update"
-	CommentsService_DeleteMany_FullMethodName    = "/comment.CommentsService/deleteMany"
+	CommentsService_FindMany_FullMethodName          = "/comment.CommentsService/findMany"
+	CommentsService_FindManyBatch_FullMethodName     = "/comment.CommentsService/findManyBatch"
+	CommentsService_FindUnique_FullMethodName        = "/comment.CommentsService/findUnique"
+	CommentsService_FindFirst_FullMethodName         = "/comment.CommentsService/findFirst"
+	CommentsService_Count_FullMethodName             = "/comment.CommentsService/count"
+	CommentsService_Create_FullMethodName            = "/comment.CommentsService/create"
+	CommentsService_Update_FullMethodName            = "/comment.CommentsService/update"
+	CommentsService_DeleteMany_FullMethodName        = "/comment.CommentsService/deleteMany"
+	CommentsService_SetPostVisibility_FullMethodName = "/comment.CommentsService/setPostVisibility"
 )
 
 // CommentsServiceClient is the client API for CommentsService service.
@@ -44,6 +45,9 @@ type CommentsServiceClient interface {
 	Create(ctx context.Context, in *CreateCommentInput, opts ...grpc.CallOption) (*Comment, error)
 	Update(ctx context.Context, in *UpdateCommentInput, opts ...grpc.CallOption) (*Comment, error)
 	DeleteMany(ctx context.Context, in *commonspb.Query, opts ...grpc.CallOption) (*commonspb.Count, error)
+	// Hides the comments of a post that becomes a draft, or shows them again once it is published, in batches. Changes
+	// neither their version nor their updatedAt: the comments themselves have not changed.
+	SetPostVisibility(ctx context.Context, in *PostVisibility, opts ...grpc.CallOption) (*commonspb.Count, error)
 }
 
 type commentsServiceClient struct {
@@ -134,6 +138,16 @@ func (c *commentsServiceClient) DeleteMany(ctx context.Context, in *commonspb.Qu
 	return out, nil
 }
 
+func (c *commentsServiceClient) SetPostVisibility(ctx context.Context, in *PostVisibility, opts ...grpc.CallOption) (*commonspb.Count, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(commonspb.Count)
+	err := c.cc.Invoke(ctx, CommentsService_SetPostVisibility_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CommentsServiceServer is the server API for CommentsService service.
 // All implementations must embed UnimplementedCommentsServiceServer
 // for forward compatibility.
@@ -148,6 +162,9 @@ type CommentsServiceServer interface {
 	Create(context.Context, *CreateCommentInput) (*Comment, error)
 	Update(context.Context, *UpdateCommentInput) (*Comment, error)
 	DeleteMany(context.Context, *commonspb.Query) (*commonspb.Count, error)
+	// Hides the comments of a post that becomes a draft, or shows them again once it is published, in batches. Changes
+	// neither their version nor their updatedAt: the comments themselves have not changed.
+	SetPostVisibility(context.Context, *PostVisibility) (*commonspb.Count, error)
 	mustEmbedUnimplementedCommentsServiceServer()
 }
 
@@ -181,6 +198,9 @@ func (UnimplementedCommentsServiceServer) Update(context.Context, *UpdateComment
 }
 func (UnimplementedCommentsServiceServer) DeleteMany(context.Context, *commonspb.Query) (*commonspb.Count, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteMany not implemented")
+}
+func (UnimplementedCommentsServiceServer) SetPostVisibility(context.Context, *PostVisibility) (*commonspb.Count, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetPostVisibility not implemented")
 }
 func (UnimplementedCommentsServiceServer) mustEmbedUnimplementedCommentsServiceServer() {}
 func (UnimplementedCommentsServiceServer) testEmbeddedByValue()                         {}
@@ -347,6 +367,24 @@ func _CommentsService_DeleteMany_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CommentsService_SetPostVisibility_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PostVisibility)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CommentsServiceServer).SetPostVisibility(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CommentsService_SetPostVisibility_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CommentsServiceServer).SetPostVisibility(ctx, req.(*PostVisibility))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CommentsService_ServiceDesc is the grpc.ServiceDesc for CommentsService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -385,6 +423,10 @@ var CommentsService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "deleteMany",
 			Handler:    _CommentsService_DeleteMany_Handler,
+		},
+		{
+			MethodName: "setPostVisibility",
+			Handler:    _CommentsService_SetPostVisibility_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

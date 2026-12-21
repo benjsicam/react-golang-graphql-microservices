@@ -21,7 +21,7 @@ const DefaultFrom = `"GraphQL Blog" <no-reply@localhost>`
 
 // Sender sends a rendered mail.
 type Sender interface {
-	Send(ctx context.Context, to, subject, html string) error
+	Send(ctx context.Context, to string, mail Rendered) error
 }
 
 // Server implements mailer.MailerService.
@@ -63,14 +63,12 @@ func (s *Server) Send(ctx context.Context, input *mailerpb.SendMailInput) (*mail
 		return nil, rpcerr.Invalid(fmt.Sprintf("The template data has no valid %s.", invalid))
 	}
 
-	context["subject"] = definition.Subject
-
-	html, err := s.renderer.Render(input.GetTemplate(), context)
+	rendered, err := s.renderer.Render(input.GetTemplate(), context)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := s.sender.Send(ctx, input.GetTo(), definition.Subject, html); err != nil {
+	if err := s.sender.Send(ctx, input.GetTo(), rendered); err != nil {
 		return nil, err
 	}
 
@@ -139,9 +137,10 @@ func NewSMTPSender(config SMTPConfig) (*SMTPSender, error) {
 	return &SMTPSender{client: client, from: from, host: config.Host, port: port}, nil
 }
 
-// Send sends one HTML mail, in a client span of the call's trace. The span names the SMTP server, never the recipient,
-// and a failure only by its type: an SMTP server's answer can quote the address.
-func (s *SMTPSender) Send(ctx context.Context, to, subject, html string) error {
+// Send sends one mail, plain text with an HTML alternative, in a client span of the call's trace. The span names the
+// SMTP server, never the recipient. A failure is recorded, and logged by the server, without any email address: an
+// SMTP server's answer can quote the recipient.
+func (s *SMTPSender) Send(ctx context.Context, to string, rendered Rendered) error {
 	message := mail.NewMsg()
 
 	if err := message.From(s.from); err != nil {
@@ -152,8 +151,9 @@ func (s *SMTPSender) Send(ctx context.Context, to, subject, html string) error {
 		return rpcerr.Invalid("The recipient must be one email address.")
 	}
 
-	message.Subject(subject)
-	message.SetBodyString(mail.TypeTextHTML, html)
+	message.Subject(rendered.Subject)
+	message.SetBodyString(mail.TypeTextPlain, rendered.Text)
+	message.AddAlternativeString(mail.TypeTextHTML, rendered.HTML)
 
 	// The span covers the SMTP exchange only: a message refused before it is not an SMTP failure
 	ctx, span := telemetry.Tracer().Start(ctx, "smtp send", trace.WithSpanKind(trace.SpanKindClient),
@@ -162,6 +162,9 @@ func (s *SMTPSender) Send(ctx context.Context, to, subject, html string) error {
 
 	if err := s.client.DialAndSendWithContext(ctx, message); err != nil {
 		span.SetAttributes(semconv.ErrorTypeKey.String(fmt.Sprintf("%T", err)))
+
+		err = redactAddresses(err, to)
+		span.RecordError(err)
 		span.SetStatus(codes.Error, "mail not sent")
 
 		return rpcerr.Unavailable(err)

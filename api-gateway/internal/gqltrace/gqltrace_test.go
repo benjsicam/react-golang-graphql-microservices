@@ -117,7 +117,7 @@ func TestQuery(t *testing.T) {
 
 	attributes := map[string]string{}
 	for _, attribute := range operation.Attributes() {
-		attributes[string(attribute.Key)] = attribute.Value.Emit()
+		attributes[string(attribute.Key)] = attribute.Value.String()
 	}
 
 	if attributes["graphql.operation.type"] != "query" || attributes["graphql.operation.name"] != "Greeting" {
@@ -168,7 +168,7 @@ func TestErrors(t *testing.T) {
 
 		for _, event := range span.Events() {
 			for _, attribute := range event.Attributes {
-				if strings.Contains(attribute.Value.Emit(), "backend unavailable") {
+				if strings.Contains(attribute.Value.String(), "backend unavailable") {
 					t.Errorf("%s: message in an event", span.Name())
 				}
 			}

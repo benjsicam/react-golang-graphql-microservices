@@ -55,13 +55,15 @@ func CommentFrom(c *commentpb.Comment) *Comment {
 	}
 
 	return &Comment{
-		ID:        c.GetId(),
-		Text:      c.GetText(),
-		Author:    c.GetAuthor(),
-		Post:      c.GetPost(),
-		CreatedAt: DateTime(c.GetCreatedAt()),
-		UpdatedAt: DateTime(c.GetUpdatedAt()),
-		Version:   int(c.GetVersion()),
+		ID:         c.GetId(),
+		Text:       c.GetText(),
+		Author:     c.GetAuthor(),
+		Post:       c.GetPost(),
+		CreatedAt:  DateTime(c.GetCreatedAt()),
+		UpdatedAt:  DateTime(c.GetUpdatedAt()),
+		Version:    int(c.GetVersion()),
+		PostDraft:  c.GetPostDraft(),
+		PostAuthor: c.GetPostAuthor(),
 	}
 }
 

@@ -17,13 +17,11 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpb"
 )
 
-// The cookies that carry the tokens, and how long browsers keep them.
+// The cookies that carry the tokens.
 const (
 	AccessTokenCookie  = "access-token"
 	RefreshTokenCookie = "refresh-token"
 	CookiePath         = "/"
-	accessCookieTTL    = 30 * time.Minute
-	refreshCookieTTL   = 48 * time.Hour
 )
 
 // Session is what a valid refresh token identifies: its account, its session (fam claim), itself (jti claim) and the
@@ -72,8 +70,8 @@ func New(options Options, client redis.UniversalClient, users userpb.UsersServic
 		Passwords:      &Passwords{},
 		RateLimiter:    &RateLimiter{redis: client, logger: logger},
 		PasswordResets: &PasswordResets{redis: client, url: options.PasswordResetURL},
-		access:         NewSigner(options.AccessSecret, options.Issuer, options.Audience),
-		refresh:        NewSigner(options.RefreshSecret, options.Issuer, options.Audience),
+		access:         NewSigner(options.AccessSecret, options.Issuer, options.Audience, AccessTokenTTL),
+		refresh:        NewSigner(options.RefreshSecret, options.Issuer, options.Audience, RefreshTokenTTL),
 		versions:       &TokenVersions{redis: client},
 		sessions:       &RefreshSessions{redis: client},
 		users:          users,
@@ -146,14 +144,9 @@ func (a *Auth) validUser(ctx context.Context, claims *Claims) (*model.User, erro
 	return model.UserFrom(user), nil
 }
 
-// StartSession starts a session, at login, and sets its cookies.
-func (a *Auth) StartSession(ctx context.Context, user *model.User) error {
-	version, err := a.versions.Current(ctx, user.ID)
-	if err != nil {
-		return err
-	}
-
-	return a.startSessionAt(ctx, user, version)
+// TokenVersion is the account's current token version, which StartSession can start a session under.
+func (a *Auth) TokenVersion(ctx context.Context, userID string) (int, error) {
+	return a.versions.Current(ctx, userID)
 }
 
 // RevokeAllSessions revokes every session of the account, and its access tokens, and starts a new session for the
@@ -165,7 +158,7 @@ func (a *Auth) RevokeAllSessions(ctx context.Context, user *model.User) error {
 		return err
 	}
 
-	return a.startSessionAt(ctx, user, version)
+	return a.StartSession(ctx, user, version)
 }
 
 // RevokeSessions revokes every session of the account, and its access tokens, as after a password reset: no one stays
@@ -205,13 +198,16 @@ func (a *Auth) RotateSession(ctx context.Context, session *Session) (bool, error
 func (a *Auth) EndSession(ctx context.Context) error {
 	claims, err := a.refresh.Verify(reqctx.Get(ctx).Cookie(RefreshTokenCookie))
 	if err != nil || claims.Family == "" {
-		return nil
+		return nil //nolint:nilerr // nothing to revoke
 	}
 
 	return a.sessions.Revoke(ctx, claims.Family)
 }
 
-func (a *Auth) startSessionAt(ctx context.Context, user *model.User, version int) error {
+// StartSession starts a session, at login, and sets its cookies: under the account's token version read before its
+// password was checked, so that a password reset that changes the password meanwhile, and then revokes, revokes this
+// session too.
+func (a *Auth) StartSession(ctx context.Context, user *model.User, version int) error {
 	session := newID()
 
 	refreshToken, tokenID, expires, err := a.signRefreshToken(user, session, version)
@@ -241,15 +237,15 @@ func (a *Auth) signAccessToken(user *model.User, version int) (string, error) {
 
 func (a *Auth) signRefreshToken(user *model.User, session string, version int) (string, string, time.Time, error) {
 	tokenID := newID()
-	token, expires, err := a.refresh.Sign(Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: user.ID, ID: tokenID}, User: string(user.Email), Family: session, Version: version})
+	token, expires, err := a.refresh.Sign(Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: user.ID, ID: tokenID}, Family: session, Version: version})
 
 	return token, tokenID, expires, err
 }
 
 // SetCookies sets the auth cookies on the response.
 func (a *Auth) SetCookies(ctx context.Context, tokens Tokens) {
-	a.setCookie(ctx, AccessTokenCookie, tokens.AccessToken, accessCookieTTL)
-	a.setCookie(ctx, RefreshTokenCookie, tokens.RefreshToken, refreshCookieTTL)
+	a.setCookie(ctx, AccessTokenCookie, tokens.AccessToken, AccessTokenTTL)
+	a.setCookie(ctx, RefreshTokenCookie, tokens.RefreshToken, RefreshTokenTTL)
 }
 
 // ClearCookies clears the auth cookies.
@@ -266,7 +262,7 @@ func (a *Auth) setCookie(ctx context.Context, name, value string, ttl time.Durat
 		return
 	}
 
-	cookie := &http.Cookie{
+	cookie := &http.Cookie{ //nolint:gosec // HttpOnly and SameSite always, Secure in production (HTTPS)
 		Name:     name,
 		Value:    value,
 		Path:     CookiePath,

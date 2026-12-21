@@ -23,6 +23,8 @@ COMMANDS := \
 
 PROTOC_GEN_GO_VERSION ?= v1.36.12
 PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
+GOLANGCI_LINT_VERSION ?= v2.16.0
+GOVULNCHECK_VERSION ?= latest
 PROTOC_GEN_DOC_IMAGE ?= pseudomuto/protoc-gen-doc
 GATEWAY_URL ?= http://localhost:3000
 # Where the e2e tests look for the stack's traces (Jaeger, in Docker Compose); empty skips the tracing tests
@@ -34,9 +36,11 @@ help: ## List the available targets
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: tools
-tools: ## Install the protoc plugins for Go (protoc itself comes from your package manager)
+tools: ## Install the protoc plugins for Go, golangci-lint and govulncheck (protoc comes from your package manager)
 	go install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
 	go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@$(PROTOC_GEN_GO_GRPC_VERSION)
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
 .PHONY: install
 install: ## Download the Go modules and install the web app's npm dependencies
@@ -66,12 +70,18 @@ fmt: ## Format the Go code
 	gofmt -w api-gateway internal microservices
 
 .PHONY: lint
-lint: ## Vet and check the formatting of the Go code, and lint the web app
+lint: ## Vet, lint (.golangci.yml) and check the formatting of the Go code, and lint the web app
 	go vet ./...
 	go vet -tags e2e ./api-gateway/e2e
 	@unformatted="$$(gofmt -l api-gateway internal microservices)"; \
 		if [ -n "$$unformatted" ]; then echo "Not gofmt-ed:"; echo "$$unformatted"; exit 1; fi
+	golangci-lint run ./...
 	cd web-app && npm run lint
+
+.PHONY: vuln
+vuln: ## Check the Go and the web app's dependencies for known vulnerabilities
+	govulncheck ./...
+	cd web-app && npm audit --omit=dev --audit-level=high
 
 .PHONY: build
 build: ## Compile the gateway and the microservices into bin/, and build the web app

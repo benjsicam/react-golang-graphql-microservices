@@ -13,15 +13,15 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
 )
 
-type sent struct{ to, subject, html string }
+type sent struct{ to, subject, html, text string }
 
 type fakeSender struct {
 	mails []sent
 	err   error
 }
 
-func (f *fakeSender) Send(_ context.Context, to, subject, html string) error {
-	f.mails = append(f.mails, sent{to, subject, html})
+func (f *fakeSender) Send(_ context.Context, to string, mail Rendered) error {
+	f.mails = append(f.mails, sent{to, mail.Subject, mail.HTML, mail.Text})
 
 	return f.err
 }
@@ -70,6 +70,10 @@ func TestEveryTemplateRenders(t *testing.T) {
 		if strings.Contains(mail.html, "{{") || !strings.Contains(mail.html, "</html>") {
 			t.Errorf("%s: not rendered", mail.subject)
 		}
+
+		if !strings.Contains(mail.text, "Hi Jane,") || strings.Contains(mail.text, "{{") || strings.Contains(mail.text, "<p>") {
+			t.Errorf("%s: no plain text alternative: %q", mail.subject, mail.text)
+		}
 	}
 }
 
@@ -101,5 +105,25 @@ func TestSendFailureIsUnavailable(t *testing.T) {
 
 	if _, err := server.Send(context.Background(), &mailerpb.SendMailInput{Template: "welcome", To: "jane@example.com", Data: []byte(`{"name":"Jane"}`)}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestPlainTextQuotesEveryLineOfAComment(t *testing.T) {
+	renderer, err := NewRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rendered, err := renderer.Render("new-comment", map[string]any{
+		"postAuthor": "Ada\n\nLovelace", "commentAuthor": "Bob", "comment": "First line\r\n\nThird line", "post": "Hello\nWorld",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Names and titles stay on their line, and no line of the comment reads as the mail's own words
+	want := "Hi Ada Lovelace,\n\nBob commented on your post \"Hello World\":\n\n> First line\n>\n> Third line\n"
+	if rendered.Text != want {
+		t.Fatalf("text = %q, want %q", rendered.Text, want)
 	}
 }

@@ -25,14 +25,19 @@ const (
 // Fields marked optional carry presence: a field that is not set (a NULL column, or a field an update leaves as
 // it is) is told apart from its zero value (false, 0, "").
 type Comment struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Text          *string                `protobuf:"bytes,2,opt,name=text,proto3,oneof" json:"text,omitempty"`
-	Author        *string                `protobuf:"bytes,3,opt,name=author,proto3,oneof" json:"author,omitempty"`
-	Post          *string                `protobuf:"bytes,4,opt,name=post,proto3,oneof" json:"post,omitempty"`
-	CreatedAt     string                 `protobuf:"bytes,5,opt,name=createdAt,proto3" json:"createdAt,omitempty"`
-	UpdatedAt     string                 `protobuf:"bytes,6,opt,name=updatedAt,proto3" json:"updatedAt,omitempty"`
-	Version       int32                  `protobuf:"varint,7,opt,name=version,proto3" json:"version,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Text      *string                `protobuf:"bytes,2,opt,name=text,proto3,oneof" json:"text,omitempty"`
+	Author    *string                `protobuf:"bytes,3,opt,name=author,proto3,oneof" json:"author,omitempty"`
+	Post      *string                `protobuf:"bytes,4,opt,name=post,proto3,oneof" json:"post,omitempty"`
+	CreatedAt string                 `protobuf:"bytes,5,opt,name=createdAt,proto3" json:"createdAt,omitempty"`
+	UpdatedAt string                 `protobuf:"bytes,6,opt,name=updatedAt,proto3" json:"updatedAt,omitempty"`
+	Version   int32                  `protobuf:"varint,7,opt,name=version,proto3" json:"version,omitempty"`
+	// Whether the comment's post is a draft: the comments of a draft are its author's alone to read. Named for the
+	// draft, not for publishing, so that a comment cached before the field existed reads as visible.
+	PostDraft bool `protobuf:"varint,8,opt,name=postDraft,proto3" json:"postDraft,omitempty"`
+	// The author of the comment's post, who may read it while the post is a draft.
+	PostAuthor    *string `protobuf:"bytes,9,opt,name=postAuthor,proto3,oneof" json:"postAuthor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -116,6 +121,20 @@ func (x *Comment) GetVersion() int32 {
 	return 0
 }
 
+func (x *Comment) GetPostDraft() bool {
+	if x != nil {
+		return x.PostDraft
+	}
+	return false
+}
+
+func (x *Comment) GetPostAuthor() string {
+	if x != nil && x.PostAuthor != nil {
+		return *x.PostAuthor
+	}
+	return ""
+}
+
 type CommentEdge struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Node          *Comment               `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
@@ -173,6 +192,8 @@ type CreateCommentInput struct {
 	Text          *string                `protobuf:"bytes,1,opt,name=text,proto3,oneof" json:"text,omitempty"`
 	Author        *string                `protobuf:"bytes,2,opt,name=author,proto3,oneof" json:"author,omitempty"`
 	Post          *string                `protobuf:"bytes,3,opt,name=post,proto3,oneof" json:"post,omitempty"`
+	PostDraft     *bool                  `protobuf:"varint,4,opt,name=postDraft,proto3,oneof" json:"postDraft,omitempty"`
+	PostAuthor    *string                `protobuf:"bytes,5,opt,name=postAuthor,proto3,oneof" json:"postAuthor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -228,6 +249,81 @@ func (x *CreateCommentInput) GetPost() string {
 	return ""
 }
 
+func (x *CreateCommentInput) GetPostDraft() bool {
+	if x != nil && x.PostDraft != nil {
+		return *x.PostDraft
+	}
+	return false
+}
+
+func (x *CreateCommentInput) GetPostAuthor() string {
+	if x != nil && x.PostAuthor != nil {
+		return *x.PostAuthor
+	}
+	return ""
+}
+
+// Whether a post is a draft, and who wrote it, for every comment on it.
+type PostVisibility struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Post          string                 `protobuf:"bytes,1,opt,name=post,proto3" json:"post,omitempty"`
+	Draft         bool                   `protobuf:"varint,2,opt,name=draft,proto3" json:"draft,omitempty"`
+	Author        string                 `protobuf:"bytes,3,opt,name=author,proto3" json:"author,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PostVisibility) Reset() {
+	*x = PostVisibility{}
+	mi := &file_comment_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PostVisibility) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PostVisibility) ProtoMessage() {}
+
+func (x *PostVisibility) ProtoReflect() protoreflect.Message {
+	mi := &file_comment_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PostVisibility.ProtoReflect.Descriptor instead.
+func (*PostVisibility) Descriptor() ([]byte, []int) {
+	return file_comment_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *PostVisibility) GetPost() string {
+	if x != nil {
+		return x.Post
+	}
+	return ""
+}
+
+func (x *PostVisibility) GetDraft() bool {
+	if x != nil {
+		return x.Draft
+	}
+	return false
+}
+
+func (x *PostVisibility) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
 type UpdateCommentInput struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -238,7 +334,7 @@ type UpdateCommentInput struct {
 
 func (x *UpdateCommentInput) Reset() {
 	*x = UpdateCommentInput{}
-	mi := &file_comment_proto_msgTypes[3]
+	mi := &file_comment_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -250,7 +346,7 @@ func (x *UpdateCommentInput) String() string {
 func (*UpdateCommentInput) ProtoMessage() {}
 
 func (x *UpdateCommentInput) ProtoReflect() protoreflect.Message {
-	mi := &file_comment_proto_msgTypes[3]
+	mi := &file_comment_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -263,7 +359,7 @@ func (x *UpdateCommentInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCommentInput.ProtoReflect.Descriptor instead.
 func (*UpdateCommentInput) Descriptor() ([]byte, []int) {
-	return file_comment_proto_rawDescGZIP(), []int{3}
+	return file_comment_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *UpdateCommentInput) GetId() string {
@@ -290,7 +386,7 @@ type FindCommentsPayload struct {
 
 func (x *FindCommentsPayload) Reset() {
 	*x = FindCommentsPayload{}
-	mi := &file_comment_proto_msgTypes[4]
+	mi := &file_comment_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -302,7 +398,7 @@ func (x *FindCommentsPayload) String() string {
 func (*FindCommentsPayload) ProtoMessage() {}
 
 func (x *FindCommentsPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_comment_proto_msgTypes[4]
+	mi := &file_comment_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -315,7 +411,7 @@ func (x *FindCommentsPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindCommentsPayload.ProtoReflect.Descriptor instead.
 func (*FindCommentsPayload) Descriptor() ([]byte, []int) {
-	return file_comment_proto_rawDescGZIP(), []int{4}
+	return file_comment_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *FindCommentsPayload) GetEdges() []*CommentEdge {
@@ -342,7 +438,7 @@ type FindCommentsBatchPayload struct {
 
 func (x *FindCommentsBatchPayload) Reset() {
 	*x = FindCommentsBatchPayload{}
-	mi := &file_comment_proto_msgTypes[5]
+	mi := &file_comment_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -354,7 +450,7 @@ func (x *FindCommentsBatchPayload) String() string {
 func (*FindCommentsBatchPayload) ProtoMessage() {}
 
 func (x *FindCommentsBatchPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_comment_proto_msgTypes[5]
+	mi := &file_comment_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -367,7 +463,7 @@ func (x *FindCommentsBatchPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindCommentsBatchPayload.ProtoReflect.Descriptor instead.
 func (*FindCommentsBatchPayload) Descriptor() ([]byte, []int) {
-	return file_comment_proto_rawDescGZIP(), []int{5}
+	return file_comment_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *FindCommentsBatchPayload) GetResults() []*FindCommentsPayload {
@@ -381,7 +477,7 @@ var File_comment_proto protoreflect.FileDescriptor
 
 const file_comment_proto_rawDesc = "" +
 	"\n" +
-	"\rcomment.proto\x12\acomment\x1a\rcommons.proto\"\xdb\x01\n" +
+	"\rcomment.proto\x12\acomment\x1a\rcommons.proto\"\xad\x02\n" +
 	"\aComment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\x04text\x18\x02 \x01(\tH\x00R\x04text\x88\x01\x01\x12\x1b\n" +
@@ -389,20 +485,36 @@ const file_comment_proto_rawDesc = "" +
 	"\x04post\x18\x04 \x01(\tH\x02R\x04post\x88\x01\x01\x12\x1c\n" +
 	"\tcreatedAt\x18\x05 \x01(\tR\tcreatedAt\x12\x1c\n" +
 	"\tupdatedAt\x18\x06 \x01(\tR\tupdatedAt\x12\x18\n" +
-	"\aversion\x18\a \x01(\x05R\aversionB\a\n" +
+	"\aversion\x18\a \x01(\x05R\aversion\x12\x1c\n" +
+	"\tpostDraft\x18\b \x01(\bR\tpostDraft\x12#\n" +
+	"\n" +
+	"postAuthor\x18\t \x01(\tH\x03R\n" +
+	"postAuthor\x88\x01\x01B\a\n" +
 	"\x05_textB\t\n" +
 	"\a_authorB\a\n" +
-	"\x05_post\"K\n" +
+	"\x05_postB\r\n" +
+	"\v_postAuthor\"K\n" +
 	"\vCommentEdge\x12$\n" +
 	"\x04node\x18\x01 \x01(\v2\x10.comment.CommentR\x04node\x12\x16\n" +
-	"\x06cursor\x18\x02 \x01(\tR\x06cursor\"\x80\x01\n" +
+	"\x06cursor\x18\x02 \x01(\tR\x06cursor\"\xe5\x01\n" +
 	"\x12CreateCommentInput\x12\x17\n" +
 	"\x04text\x18\x01 \x01(\tH\x00R\x04text\x88\x01\x01\x12\x1b\n" +
 	"\x06author\x18\x02 \x01(\tH\x01R\x06author\x88\x01\x01\x12\x17\n" +
-	"\x04post\x18\x03 \x01(\tH\x02R\x04post\x88\x01\x01B\a\n" +
+	"\x04post\x18\x03 \x01(\tH\x02R\x04post\x88\x01\x01\x12!\n" +
+	"\tpostDraft\x18\x04 \x01(\bH\x03R\tpostDraft\x88\x01\x01\x12#\n" +
+	"\n" +
+	"postAuthor\x18\x05 \x01(\tH\x04R\n" +
+	"postAuthor\x88\x01\x01B\a\n" +
 	"\x05_textB\t\n" +
 	"\a_authorB\a\n" +
-	"\x05_post\"J\n" +
+	"\x05_postB\f\n" +
+	"\n" +
+	"_postDraftB\r\n" +
+	"\v_postAuthor\"R\n" +
+	"\x0ePostVisibility\x12\x12\n" +
+	"\x04post\x18\x01 \x01(\tR\x04post\x12\x14\n" +
+	"\x05draft\x18\x02 \x01(\bR\x05draft\x12\x16\n" +
+	"\x06author\x18\x03 \x01(\tR\x06author\"J\n" +
 	"\x12UpdateCommentInput\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12$\n" +
 	"\x04data\x18\x02 \x01(\v2\x10.comment.CommentR\x04data\"p\n" +
@@ -410,7 +522,7 @@ const file_comment_proto_rawDesc = "" +
 	"\x05edges\x18\x01 \x03(\v2\x14.comment.CommentEdgeR\x05edges\x12-\n" +
 	"\bpageInfo\x18\x02 \x01(\v2\x11.commons.PageInfoR\bpageInfo\"R\n" +
 	"\x18FindCommentsBatchPayload\x126\n" +
-	"\aresults\x18\x01 \x03(\v2\x1c.comment.FindCommentsPayloadR\aresults2\xc9\x03\n" +
+	"\aresults\x18\x01 \x03(\v2\x1c.comment.FindCommentsPayloadR\aresults2\x89\x04\n" +
 	"\x0fCommentsService\x12:\n" +
 	"\bfindMany\x12\x0e.commons.Query\x1a\x1c.comment.FindCommentsPayload\"\x00\x12I\n" +
 	"\rfindManyBatch\x12\x13.commons.BatchQuery\x1a!.comment.FindCommentsBatchPayload\"\x00\x12-\n" +
@@ -421,7 +533,8 @@ const file_comment_proto_rawDesc = "" +
 	"\x06create\x12\x1b.comment.CreateCommentInput\x1a\x10.comment.Comment\"\x00\x129\n" +
 	"\x06update\x12\x1b.comment.UpdateCommentInput\x1a\x10.comment.Comment\"\x00\x12.\n" +
 	"\n" +
-	"deleteMany\x12\x0e.commons.Query\x1a\x0e.commons.Count\"\x00BMZKgithub.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpbb\x06proto3"
+	"deleteMany\x12\x0e.commons.Query\x1a\x0e.commons.Count\"\x00\x12>\n" +
+	"\x11setPostVisibility\x12\x17.comment.PostVisibility\x1a\x0e.commons.Count\"\x00BMZKgithub.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpbb\x06proto3"
 
 var (
 	file_comment_proto_rawDescOnce sync.Once
@@ -435,44 +548,47 @@ func file_comment_proto_rawDescGZIP() []byte {
 	return file_comment_proto_rawDescData
 }
 
-var file_comment_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_comment_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_comment_proto_goTypes = []any{
 	(*Comment)(nil),                  // 0: comment.Comment
 	(*CommentEdge)(nil),              // 1: comment.CommentEdge
 	(*CreateCommentInput)(nil),       // 2: comment.CreateCommentInput
-	(*UpdateCommentInput)(nil),       // 3: comment.UpdateCommentInput
-	(*FindCommentsPayload)(nil),      // 4: comment.FindCommentsPayload
-	(*FindCommentsBatchPayload)(nil), // 5: comment.FindCommentsBatchPayload
-	(*commonspb.PageInfo)(nil),       // 6: commons.PageInfo
-	(*commonspb.Query)(nil),          // 7: commons.Query
-	(*commonspb.BatchQuery)(nil),     // 8: commons.BatchQuery
-	(*commonspb.Id)(nil),             // 9: commons.Id
-	(*commonspb.Count)(nil),          // 10: commons.Count
+	(*PostVisibility)(nil),           // 3: comment.PostVisibility
+	(*UpdateCommentInput)(nil),       // 4: comment.UpdateCommentInput
+	(*FindCommentsPayload)(nil),      // 5: comment.FindCommentsPayload
+	(*FindCommentsBatchPayload)(nil), // 6: comment.FindCommentsBatchPayload
+	(*commonspb.PageInfo)(nil),       // 7: commons.PageInfo
+	(*commonspb.Query)(nil),          // 8: commons.Query
+	(*commonspb.BatchQuery)(nil),     // 9: commons.BatchQuery
+	(*commonspb.Id)(nil),             // 10: commons.Id
+	(*commonspb.Count)(nil),          // 11: commons.Count
 }
 var file_comment_proto_depIdxs = []int32{
 	0,  // 0: comment.CommentEdge.node:type_name -> comment.Comment
 	0,  // 1: comment.UpdateCommentInput.data:type_name -> comment.Comment
 	1,  // 2: comment.FindCommentsPayload.edges:type_name -> comment.CommentEdge
-	6,  // 3: comment.FindCommentsPayload.pageInfo:type_name -> commons.PageInfo
-	4,  // 4: comment.FindCommentsBatchPayload.results:type_name -> comment.FindCommentsPayload
-	7,  // 5: comment.CommentsService.findMany:input_type -> commons.Query
-	8,  // 6: comment.CommentsService.findManyBatch:input_type -> commons.BatchQuery
-	9,  // 7: comment.CommentsService.findUnique:input_type -> commons.Id
-	7,  // 8: comment.CommentsService.findFirst:input_type -> commons.Query
-	7,  // 9: comment.CommentsService.count:input_type -> commons.Query
+	7,  // 3: comment.FindCommentsPayload.pageInfo:type_name -> commons.PageInfo
+	5,  // 4: comment.FindCommentsBatchPayload.results:type_name -> comment.FindCommentsPayload
+	8,  // 5: comment.CommentsService.findMany:input_type -> commons.Query
+	9,  // 6: comment.CommentsService.findManyBatch:input_type -> commons.BatchQuery
+	10, // 7: comment.CommentsService.findUnique:input_type -> commons.Id
+	8,  // 8: comment.CommentsService.findFirst:input_type -> commons.Query
+	8,  // 9: comment.CommentsService.count:input_type -> commons.Query
 	2,  // 10: comment.CommentsService.create:input_type -> comment.CreateCommentInput
-	3,  // 11: comment.CommentsService.update:input_type -> comment.UpdateCommentInput
-	7,  // 12: comment.CommentsService.deleteMany:input_type -> commons.Query
-	4,  // 13: comment.CommentsService.findMany:output_type -> comment.FindCommentsPayload
-	5,  // 14: comment.CommentsService.findManyBatch:output_type -> comment.FindCommentsBatchPayload
-	0,  // 15: comment.CommentsService.findUnique:output_type -> comment.Comment
-	0,  // 16: comment.CommentsService.findFirst:output_type -> comment.Comment
-	10, // 17: comment.CommentsService.count:output_type -> commons.Count
-	0,  // 18: comment.CommentsService.create:output_type -> comment.Comment
-	0,  // 19: comment.CommentsService.update:output_type -> comment.Comment
-	10, // 20: comment.CommentsService.deleteMany:output_type -> commons.Count
-	13, // [13:21] is the sub-list for method output_type
-	5,  // [5:13] is the sub-list for method input_type
+	4,  // 11: comment.CommentsService.update:input_type -> comment.UpdateCommentInput
+	8,  // 12: comment.CommentsService.deleteMany:input_type -> commons.Query
+	3,  // 13: comment.CommentsService.setPostVisibility:input_type -> comment.PostVisibility
+	5,  // 14: comment.CommentsService.findMany:output_type -> comment.FindCommentsPayload
+	6,  // 15: comment.CommentsService.findManyBatch:output_type -> comment.FindCommentsBatchPayload
+	0,  // 16: comment.CommentsService.findUnique:output_type -> comment.Comment
+	0,  // 17: comment.CommentsService.findFirst:output_type -> comment.Comment
+	11, // 18: comment.CommentsService.count:output_type -> commons.Count
+	0,  // 19: comment.CommentsService.create:output_type -> comment.Comment
+	0,  // 20: comment.CommentsService.update:output_type -> comment.Comment
+	11, // 21: comment.CommentsService.deleteMany:output_type -> commons.Count
+	11, // 22: comment.CommentsService.setPostVisibility:output_type -> commons.Count
+	14, // [14:23] is the sub-list for method output_type
+	5,  // [5:14] is the sub-list for method input_type
 	5,  // [5:5] is the sub-list for extension type_name
 	5,  // [5:5] is the sub-list for extension extendee
 	0,  // [0:5] is the sub-list for field type_name
@@ -491,7 +607,7 @@ func file_comment_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_comment_proto_rawDesc), len(file_comment_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

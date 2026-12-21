@@ -182,8 +182,11 @@ type RateLimit struct {
 }
 
 // The limits of the auth mutations, counted in Redis so that they hold across every gateway replica.
-//   - login: per client address, against password spraying, and per account (the email as typed, known or not),
-//     against guessing one account's password from many addresses. A successful login clears its account's count.
+//   - login: every attempt per client address, against password spraying. Failed attempts only, per account (the
+//     email as typed, known or not) and client address, against guessing one account's password; and per account from
+//     every address, at a higher limit, against guessing it from many addresses. Someone else's wrong passwords then
+//     lock the owner out only after the higher limit, not after the lower one. A successful login clears its account's
+//     counts.
 //   - signup: per client address, against mass account creation and probing for taken emails.
 //   - refreshToken: per client address.
 //   - updateEmail and updatePassword: per account, together, since both check the current password. A successful
@@ -191,14 +194,15 @@ type RateLimit struct {
 //   - forgotPassword: per client address, and per account, so that nobody can flood an inbox with reset mails.
 //   - resetPassword: per client address.
 var RateLimits = map[string]RateLimit{
-	"loginPerIp":               {50, 15 * time.Minute},
-	"loginPerAccount":          {10, 15 * time.Minute},
-	"signupPerIp":              {10, time.Hour},
-	"refreshPerIp":             {120, 15 * time.Minute},
-	"passwordCheckPerAccount":  {10, 15 * time.Minute},
-	"forgotPasswordPerIp":      {10, time.Hour},
-	"forgotPasswordPerAccount": {3, time.Hour},
-	"resetPasswordPerIp":       {20, 15 * time.Minute},
+	"loginPerIp":                   {50, 15 * time.Minute},
+	"loginFailuresPerAccountAndIp": {10, 15 * time.Minute},
+	"loginFailuresPerAccount":      {100, 15 * time.Minute},
+	"signupPerIp":                  {10, time.Hour},
+	"refreshPerIp":                 {120, 15 * time.Minute},
+	"passwordCheckPerAccount":      {10, 15 * time.Minute},
+	"forgotPasswordPerIp":          {10, time.Hour},
+	"forgotPasswordPerAccount":     {3, time.Hour},
+	"resetPasswordPerIp":           {20, 15 * time.Minute},
 }
 
 // A fixed window: the first hit of a window starts its expiry. Returns the count and the time left in the window.
@@ -206,6 +210,28 @@ var hitScript = redis.NewScript(`
 local count = redis.call('INCR', KEYS[1])
 if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 return { count, redis.call('PTTL', KEYS[1]) }
+`)
+
+// Counts a hit against every key (ARGV: the limit and window of each key, in turn), but only if none of them is used
+// up yet: all or nothing, at once. Returns 0, or the time left in the window of a key that was used up.
+var reserveScript = redis.NewScript(`
+for i = 1, #KEYS do
+  if tonumber(redis.call('GET', KEYS[i]) or '0') >= tonumber(ARGV[2 * i - 1]) then
+    return math.max(1, redis.call('PTTL', KEYS[i]))
+  end
+end
+for i = 1, #KEYS do
+  if redis.call('INCR', KEYS[i]) == 1 then redis.call('PEXPIRE', KEYS[i], ARGV[2 * i]) end
+end
+return 0
+`)
+
+// Takes one hit back from every key that still counts one.
+var releaseScript = redis.NewScript(`
+for i = 1, #KEYS do
+  if tonumber(redis.call('GET', KEYS[i]) or '0') > 0 then redis.call('DECR', KEYS[i]) end
+end
+return 0
 `)
 
 // AccountKey is a key for an account that does not keep the email itself in Redis. Emails differing only in case
@@ -235,7 +261,7 @@ func (r *RateLimiter) Consume(ctx context.Context, hits ...Hit) error {
 	for _, hit := range hits {
 		limit := RateLimits[hit.Name]
 
-		result, err := hitScript.Run(ctx, r.redis, []string{rateLimitPrefix + hit.Name + ":" + hit.Key}, limit.Window.Milliseconds()).Int64Slice()
+		result, err := hitScript.Run(ctx, r.redis, keys([]Hit{hit}), limit.Window.Milliseconds()).Int64Slice()
 		if err != nil {
 			return err
 		}
@@ -247,7 +273,7 @@ func (r *RateLimiter) Consume(ctx context.Context, hits ...Hit) error {
 		// The key is a client address or a hashed email or an account id, which tells nothing more than the name
 		r.logger.WarnContext(ctx, "Rate limit exceeded", "rateLimit", hit.Name, "limit", limit.Limit, "windowMs", limit.Window.Milliseconds())
 
-		retryAfter = max(retryAfter, int(math.Ceil(float64(result[1])/1000)))
+		retryAfter = max(retryAfter, seconds(result[1]))
 	}
 
 	if retryAfter > 0 {
@@ -257,7 +283,54 @@ func (r *RateLimiter) Consume(ctx context.Context, hits ...Hit) error {
 	return nil
 }
 
-// Reset clears a count, such as an account's failed logins once it logs in.
-func (r *RateLimiter) Reset(ctx context.Context, name, key string) error {
-	return r.redis.Del(ctx, rateLimitPrefix+name+":"+key).Err()
+// Reserve counts a request against every limit, at once, unless one of them is already used up: then it counts
+// nothing, and fails with TOO_MANY_REQUESTS. For limits that only count failures: the caller gives the reservation
+// back with Reset once the request succeeds. Parallel requests cannot all pass a limit that none of them has counted
+// against yet.
+func (r *RateLimiter) Reserve(ctx context.Context, hits ...Hit) error {
+	args := make([]any, 0, 2*len(hits))
+	names := make([]string, len(hits))
+
+	for i, hit := range hits {
+		args = append(args, RateLimits[hit.Name].Limit, RateLimits[hit.Name].Window.Milliseconds())
+		names[i] = hit.Name
+	}
+
+	ttl, err := reserveScript.Run(ctx, r.redis, keys(hits), args...).Int64()
+	if err != nil || ttl <= 0 {
+		return err
+	}
+
+	r.logger.WarnContext(ctx, "Rate limit exceeded", "rateLimits", names)
+
+	return gqlerr.RateLimited(seconds(ttl))
+}
+
+// Release gives a reservation back, for a request that neither failed nor succeeded (a service error ended it).
+func (r *RateLimiter) Release(ctx context.Context, hits ...Hit) error {
+	return releaseScript.Run(ctx, r.redis, keys(hits)).Err()
+}
+
+// Reset clears counts, such as an account's failed logins once it logs in.
+func (r *RateLimiter) Reset(ctx context.Context, hits ...Hit) error {
+	return r.redis.Del(ctx, keys(hits)...).Err()
+}
+
+// LoginFailures are the limits a failed login of an account (its AccountKey) from a client address counts against.
+func LoginFailures(account, ip string) []Hit {
+	return []Hit{{Name: "loginFailuresPerAccountAndIp", Key: account + ":" + ip}, {Name: "loginFailuresPerAccount", Key: account}}
+}
+
+func keys(hits []Hit) []string {
+	keys := make([]string, len(hits))
+	for i, hit := range hits {
+		keys[i] = rateLimitPrefix + hit.Name + ":" + hit.Key
+	}
+
+	return keys
+}
+
+// seconds is a time left in milliseconds as whole seconds, at least 1.
+func seconds(ms int64) int {
+	return max(1, int(math.Ceil(float64(ms)/1000)))
 }

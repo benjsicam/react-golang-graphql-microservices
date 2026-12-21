@@ -1,6 +1,7 @@
 package limits
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -14,7 +15,7 @@ import (
 )
 
 func check(query string) error {
-	if err := (Extension{}).MutateOperationParameters(nil, &graphql.RawParams{Query: query}); err != nil {
+	if err := (Extension{}).MutateOperationParameters(context.Background(), &graphql.RawParams{Query: query}); err != nil {
 		return err
 	}
 

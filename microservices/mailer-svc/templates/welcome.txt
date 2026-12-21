@@ -1,0 +1,3 @@
+Hi {{line .name}},
+
+Welcome to GraphQL Blog! Your account is ready: you can log in with this email address and start writing posts.

@@ -97,14 +97,13 @@ func encode(ctx context.Context, event any) ([]byte, error) {
 	}
 
 	// {"_traceContext":{...}} and {"id":...} make {"_traceContext":{...},"id":...}
-	encoded := append(traceContext[:len(traceContext)-1:len(traceContext)-1], ',')
 	if string(data) == "{}" {
-		encoded[len(encoded)-1] = '}'
-
-		return encoded, nil
+		return traceContext, nil
 	}
 
-	return append(encoded, data[1:]...), nil
+	traceContext[len(traceContext)-1] = ','
+
+	return append(traceContext, data[1:]...), nil
 }
 
 // decode decodes an event into event, and returns the context of the trace that published it, if any.
@@ -118,7 +117,7 @@ func decode(ctx context.Context, data []byte, event any) (context.Context, error
 	}
 
 	if err := json.Unmarshal(data, &envelope); err != nil || len(envelope.TraceContext) == 0 {
-		return ctx, nil
+		return ctx, nil //nolint:nilerr // an event without a trace context is still an event
 	}
 
 	return otel.GetTextMapPropagator().Extract(ctx, envelope.TraceContext), nil

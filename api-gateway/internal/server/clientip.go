@@ -26,10 +26,10 @@ var namedRanges = map[string][]string{
 func TrustProxy(value string) ClientIP {
 	value = strings.TrimSpace(value)
 
-	switch {
-	case value == "" || value == "false":
-		return func(r *http.Request) string { return peer(r) }
-	case value == "true":
+	switch value {
+	case "", "false":
+		return peer
+	case "true":
 		return func(r *http.Request) string { return walk(r, func(string, int) bool { return true }) }
 	}
 

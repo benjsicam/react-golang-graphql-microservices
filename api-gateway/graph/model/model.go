@@ -12,6 +12,9 @@ type User struct {
 	CreatedAt DateTime
 	UpdatedAt DateTime
 	Version   int
+	// Own marks the account of the request itself (the one it signs up, signs in to, refreshes or changes), whose email
+	// the schema shows although the request's cookies may not name it yet
+	Own bool
 }
 
 // Post is a post as the posts service returns it, with its author's id.
@@ -26,13 +29,16 @@ type Post struct {
 	Version   int
 }
 
-// Comment is a comment as the comments service returns it, with the ids of its author and its post.
+// Comment is a comment as the comments service returns it, with the ids of its author and its post. PostDraft and
+// PostAuthor, which the schema leaves out, tell who may read it: the comments of a draft are its author's alone.
 type Comment struct {
-	ID        string
-	Text      string
-	Author    string
-	Post      string
-	CreatedAt DateTime
-	UpdatedAt DateTime
-	Version   int
+	ID         string
+	Text       string
+	Author     string
+	Post       string
+	CreatedAt  DateTime
+	UpdatedAt  DateTime
+	Version    int
+	PostDraft  bool
+	PostAuthor string
 }

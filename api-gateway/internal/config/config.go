@@ -2,7 +2,7 @@
 package config
 
 import (
-	"fmt"
+	"errors"
 	"net/url"
 	"strings"
 	"time"
@@ -49,7 +49,7 @@ func Load() (*Config, error) {
 	}
 
 	if env.String("JWT_ACCESSTOKEN_SECRET", "") == "" || env.String("JWT_REFRESHTOKEN_SECRET", "") == "" {
-		return nil, fmt.Errorf("JWT_ACCESSTOKEN_SECRET and JWT_REFRESHTOKEN_SECRET must be set")
+		return nil, errors.New("JWT_ACCESSTOKEN_SECRET and JWT_REFRESHTOKEN_SECRET must be set")
 	}
 
 	return &Config{
@@ -90,11 +90,11 @@ func ParseOrigins(value string) []string {
 func PasswordResetURL(value string) (*url.URL, error) {
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Host == "" {
-		return nil, fmt.Errorf("PASSWORD_RESET_URL must be the URL of the page where users choose a new password")
+		return nil, errors.New("PASSWORD_RESET_URL must be the URL of the page where users choose a new password")
 	}
 
 	if parsed.Scheme != "https" && parsed.Scheme != "http" {
-		return nil, fmt.Errorf("PASSWORD_RESET_URL must be an http(s) URL")
+		return nil, errors.New("PASSWORD_RESET_URL must be an http(s) URL")
 	}
 
 	return parsed, nil

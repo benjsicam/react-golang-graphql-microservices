@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
-	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/clients"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/loaders"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/pubsub"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/querybuild"
@@ -84,6 +83,10 @@ func (r *mutationResolver) CreatePost(ctx context.Context, data model.CreatePost
 		return nil, err
 	}
 
+	if err := checkAll(checkLength("title", &data.Title, MaxTitleLength, 1), checkLength("body", &data.Body, MaxBodyLength, 0)); err != nil {
+		return nil, err
+	}
+
 	created, err := r.Clients.Posts.Create(ctx, &postpb.CreatePostInput{Title: &data.Title, Body: &data.Body, Published: &data.Published, Author: &user.ID})
 	if err != nil {
 		return nil, err
@@ -101,54 +104,25 @@ func (r *mutationResolver) CreatePost(ctx context.Context, data model.CreatePost
 	return &model.PostPayload{Post: post}, nil
 }
 
-// UpdatePost changes one of the signed-in user's posts (posts-svc refuses another user's).
+// UpdatePost changes one of the signed-in user's posts (posts-svc refuses another user's). Unpublishing a post hides
+// its comments from everyone but its author, until it is published again.
 func (r *mutationResolver) UpdatePost(ctx context.Context, data model.UpdatePostInput, id string) (*model.PostPayload, error) {
 	user, err := r.Auth.CurrentUser(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	// A draft that this update publishes is announced then, as createPost announces a post created published
-	wasDraft := false
-
-	if data.Published != nil && *data.Published {
-		count, err := r.Clients.Posts.Count(ctx, &commonspb.Query{Where: querybuild.Encode(map[string]any{"id": id, "published": false})})
-		if err != nil {
-			return nil, err
-		}
-
-		wasDraft = count.GetCount() > 0
-	}
-
-	updated, err := r.Clients.Posts.Update(clients.AsUser(ctx, user.ID), &postpb.UpdatePostInput{Id: id, Data: &postpb.Post{Title: data.Title, Body: data.Body, Published: data.Published}})
-	if err != nil {
-		return nil, err
-	}
-
-	post := model.PostFrom(updated)
-
-	if wasDraft && post.Published {
-		if err := r.PubSub.Publish(ctx, pubsub.PostAdded, post); err != nil {
-			return nil, err
-		}
-	}
-
-	return &model.PostPayload{Post: post}, nil
+	return r.updatePost(ctx, user, data, id)
 }
 
-// DeletePost deletes one of the signed-in user's posts.
+// DeletePost deletes one of the signed-in user's posts, with its comments.
 func (r *mutationResolver) DeletePost(ctx context.Context, id string) (*model.DeletePostPayload, error) {
 	user, err := r.Auth.CurrentUser(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	count, err := r.Clients.Posts.DeleteMany(ctx, &commonspb.Query{Where: querybuild.Encode(map[string]any{"id": id, "author": user.ID})})
-	if err != nil {
-		return nil, err
-	}
-
-	return &model.DeletePostPayload{Count: ptr(int(count.GetCount()))}, nil
+	return r.deletePost(ctx, user, id)
 }
 
 // PostAdded announces the posts published from now on.

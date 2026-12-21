@@ -54,7 +54,7 @@ func User(ctx context.Context) string {
 // Serve serves on GRPC_HOST:GRPC_PORT until SIGTERM or SIGINT, then stops taking calls, lets the calls in flight
 // finish (for up to 20 seconds) and returns.
 func Serve(server *grpc.Server, address string, logger *slog.Logger) error {
-	listener, err := net.Listen("tcp", address)
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", address)
 	if err != nil {
 		return err
 	}
@@ -135,8 +135,8 @@ func streamInterceptor(logger *slog.Logger) grpc.StreamServerInterceptor {
 }
 
 // Logs a call, and turns its error into the one the caller gets: the caller's mistakes are logged as warnings with
-// the reason, anything else as an error with the original error. Requests and responses are never logged, since
-// they hold personal data.
+// the reason, anything else as an error with the original error (the cause of an error the service already turned
+// into a status, such as UNAVAILABLE). Requests and responses are never logged, since they hold personal data.
 func logCall(ctx context.Context, logger *slog.Logger, method string, start time.Time, err error) error {
 	duration := time.Since(start).Milliseconds()
 
@@ -158,7 +158,12 @@ func logCall(ctx context.Context, logger *slog.Logger, method string, start time
 	if rpcerr.ClientErrors[answer.Code] {
 		logger.WarnContext(ctx, "RPC failed", append(fields, "reason", answer.Message)...)
 	} else {
-		logger.ErrorContext(ctx, "RPC failed", append(fields, logging.Err(err))...)
+		original := err
+		if answer.Cause != nil {
+			original = answer.Cause
+		}
+
+		logger.ErrorContext(ctx, "RPC failed", append(fields, logging.Err(original))...)
 	}
 
 	return answer
