@@ -174,21 +174,24 @@ func (s *Server) Update(ctx context.Context, input *commentpb.UpdateCommentInput
 		return nil, rpcerr.PermissionDenied(NotAllowed)
 	}
 
-	comment := input.GetData()
-	data := map[string]any{}
-
-	if comment != nil {
-		store.Set(data, "text", comment.Text)
-		store.Set(data, "author", comment.Author)
-		store.Set(data, "post", comment.Post)
-	}
-
-	row, err := s.store.Update(ctx, input.GetId(), data)
+	row, err := s.store.Update(ctx, input.GetId(), updateData(input.GetData()))
 	if err != nil {
 		return nil, err
 	}
 
 	return toComment(row), nil
+}
+
+// updateData is what an update of a comment changes: its text, as its author edits it. A comment stays on its post and
+// with its author, and its post's visibility is SetPostVisibility's to change, for every comment of the post at once.
+func updateData(comment *commentpb.Comment) map[string]any {
+	data := map[string]any{}
+
+	if comment != nil {
+		store.Set(data, "text", comment.Text)
+	}
+
+	return data
 }
 
 func (s *Server) DeleteMany(ctx context.Context, q *commonspb.Query) (*commonspb.Count, error) {

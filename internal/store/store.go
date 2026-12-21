@@ -277,9 +277,10 @@ func (s *Store) DeleteMany(ctx context.Context, where map[string]any) (int, erro
 
 // UpdateMany sets data (of the writable fields) on the records that match where (required), and uncaches them. Unlike
 // Update, it leaves version and updated_at alone: it is for what a service keeps about another service's records (the
-// visibility of a comment's post), not a change of the records themselves. In batches of DeleteBatchSize, by id, each
-// uncaching exactly the records it changes; it returns how many records it changed (one that stopped matching since
-// it was read is left as it is), the count so far on an error.
+// visibility of a comment's post), not a change of the records themselves. In batches of DeleteBatchSize, by id: each
+// batch uncaches every record it read, before the update, since the update may change any of them; one that stopped
+// matching since it was read is left as it is (and only uncached). It returns how many records it changed, the count
+// so far on an error.
 func (s *Store) UpdateMany(ctx context.Context, where, data map[string]any) (int, error) {
 	if err := query.RequireWhere(where); err != nil {
 		return 0, err
