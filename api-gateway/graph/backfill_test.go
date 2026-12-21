@@ -77,7 +77,8 @@ func (f *backfillComments) SetPostVisibility(_ context.Context, in *commentpb.Po
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if in.GetPost() == f.rejects {
+	// The service refuses an empty author too
+	if in.GetPost() == f.rejects || in.GetAuthor() == "" {
 		return nil, status.Error(codes.InvalidArgument, "rejected")
 	}
 
@@ -300,6 +301,33 @@ func TestBackfillCommentVisibilityLeavesAPostThatFailsForTheNextAttempt(t *testi
 
 	if want := `"msg":"Failed to bring the comments of a post in line with it; trying again later","post":"p1"`; !strings.Contains(logs.String(), want) {
 		t.Errorf("logs %s, want %s", logs.String(), want)
+	}
+}
+
+func TestBackfillCommentVisibilityLeavesTheCommentsOfAPostWithoutAnAuthorAsTheyAre(t *testing.T) {
+	g, comments, _ := newBackfillResolver(t,
+		map[string]*postpb.Post{"draft": {Id: "draft"}, "published": {Id: "published", Published: ptr(true)}},
+		&commentpb.Comment{Id: "c1", Post: ptr("draft")},
+		&commentpb.Comment{Id: "c2", Post: ptr("published")},
+	)
+
+	var logs bytes.Buffer
+	g.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+
+	count, err := g.BackfillCommentVisibility(t.Context())
+
+	if err != nil || count != 2 {
+		t.Errorf("BackfillCommentVisibility() = %d, %v; want 2 and no error", count, err)
+	}
+
+	for _, row := range comments.rows {
+		if row.PostAuthor != nil || row.GetPostDraft() {
+			t.Errorf("comment %s: post author %q, draft %v; want them as they were", row.GetId(), row.GetPostAuthor(), row.GetPostDraft())
+		}
+	}
+
+	if want := `"msg":"A draft without an author: its older comments are left as they are","post":"draft"`; !strings.Contains(logs.String(), want) || strings.Count(logs.String(), "without an author") != 1 {
+		t.Errorf("logs %s, want %s once", logs.String(), want)
 	}
 }
 
