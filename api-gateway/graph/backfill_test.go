@@ -1,11 +1,14 @@
 package graph
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -37,15 +40,23 @@ func (f *backfillComments) FindMany(_ context.Context, in *commonspb.Query, _ ..
 
 	f.lists++
 
-	var where map[string]any
-	if err := json.Unmarshal([]byte(in.GetWhere()), &where); err != nil || len(where) != 1 || !isNull(where, "postAuthor") {
-		return nil, status.Error(codes.InvalidArgument, "unexpected where "+in.GetWhere())
+	var where struct {
+		ID struct {
+			Gt string `json:"gt"`
+		} `json:"id"`
 	}
 
+	var fields map[string]any
+	if json.Unmarshal([]byte(in.GetWhere()), &fields) != nil || json.Unmarshal([]byte(in.GetWhere()), &where) != nil ||
+		!isNull(fields, "postAuthor") || len(fields) > 2 || !slices.Contains([]string{"", `[{"id":"asc"}]`}, in.GetOrderBy()) {
+		return nil, status.Error(codes.InvalidArgument, "unexpected query "+in.GetWhere()+" "+in.GetOrderBy())
+	}
+
+	rows := slices.SortedFunc(slices.Values(f.rows), func(a, b *commentpb.Comment) int { return strings.Compare(a.GetId(), b.GetId()) })
 	response := &commentpb.FindCommentsPayload{}
 
-	for _, row := range f.rows {
-		if row.PostAuthor == nil && len(response.GetEdges()) < int(in.GetTake()) {
+	for _, row := range rows {
+		if row.PostAuthor == nil && row.GetId() > where.ID.Gt && len(response.GetEdges()) < int(in.GetTake()) {
 			response.Edges = append(response.Edges, &commentpb.CommentEdge{Node: row})
 		}
 	}
@@ -95,7 +106,12 @@ type backfillPosts struct {
 	mu    sync.Mutex
 	posts map[string]*postpb.Post
 	fails int
-	gets  int
+	// failing is the post whose reads fail, every post's when empty
+	failing string
+	gets    int
+	// changed runs after the first read of a post, as a publish or unpublish that runs while the backfill has read it
+	changed func(id string)
+	read    map[string]bool
 }
 
 func (f *backfillPosts) FindUnique(_ context.Context, in *commonspb.Id, _ ...grpc.CallOption) (*postpb.Post, error) {
@@ -104,7 +120,7 @@ func (f *backfillPosts) FindUnique(_ context.Context, in *commonspb.Id, _ ...grp
 
 	f.gets++
 
-	if f.fails > 0 {
+	if f.fails > 0 && (f.failing == "" || f.failing == in.GetId()) {
 		f.fails--
 
 		return nil, status.Error(codes.Unavailable, "unavailable")
@@ -115,7 +131,14 @@ func (f *backfillPosts) FindUnique(_ context.Context, in *commonspb.Id, _ ...grp
 		return nil, status.Error(codes.NotFound, "not found")
 	}
 
-	return post, nil
+	response := &postpb.Post{Id: post.GetId(), Author: ptr(post.GetAuthor()), Published: ptr(post.GetPublished())}
+
+	if f.changed != nil && !f.read[in.GetId()] {
+		f.read = map[string]bool{in.GetId(): true}
+		f.changed(in.GetId())
+	}
+
+	return response, nil
 }
 
 func newBackfillResolver(t *testing.T, posts map[string]*postpb.Post, rows ...*commentpb.Comment) (*Resolver, *backfillComments, *backfillPosts) {
@@ -135,6 +158,7 @@ func TestBackfillCommentVisibilityBringsOlderCommentsInLineWithTheirPosts(t *tes
 		&commentpb.Comment{Id: "c3", Post: ptr("published")},
 		&commentpb.Comment{Id: "c4", Post: ptr("gone")},
 		&commentpb.Comment{Id: "c5", Post: ptr("published"), PostAuthor: ptr("bob")},
+		&commentpb.Comment{Id: "c6"},
 	)
 
 	posts, err := g.BackfillCommentVisibility(t.Context())
@@ -152,7 +176,7 @@ func TestBackfillCommentVisibilityBringsOlderCommentsInLineWithTheirPosts(t *tes
 		got = append(got, visibility{row.GetId(), row.GetPostAuthor(), row.GetPostDraft()})
 	}
 
-	want := []visibility{{"c1", "alice", true}, {"c2", "alice", true}, {"c3", "bob", false}, {"c5", "bob", false}}
+	want := []visibility{{"c1", "alice", true}, {"c2", "alice", true}, {"c3", "bob", false}, {"c5", "bob", false}, {"c6", "", false}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("comments = %v, want %v", got, want)
 	}
@@ -171,37 +195,79 @@ func TestBackfillCommentVisibilityIsOneQueryOnceEveryCommentHasItsPostAuthor(t *
 	}
 }
 
-func TestBackfillCommentVisibilityGoesThroughEveryPageAndStopsOnCommentsLeftWithoutAuthor(t *testing.T) {
-	published := map[string]*postpb.Post{}
+func TestBackfillCommentVisibilityGoesThroughEveryPagePastCommentsLeftWithoutAuthor(t *testing.T) {
+	posts := map[string]*postpb.Post{}
 	rows := []*commentpb.Comment{}
 
-	for i := range backfillPageSize + 5 {
-		id := "p" + string(rune('A'+i/26)) + string(rune('a'+i%26))
-		published[id] = &postpb.Post{Id: id, Author: ptr("alice"), Published: ptr(true)}
+	// A first page of comments that stay without their post author, then the comments of other posts
+	for i := range backfillPageSize {
+		rows = append(rows, &commentpb.Comment{Id: fmt.Sprintf("c0-%03d", i), Post: ptr("p0")})
+	}
+
+	for i := range 5 {
+		id := fmt.Sprintf("p%d", i+1)
 		rows = append(rows, &commentpb.Comment{Id: "c" + id, Post: ptr(id)})
 	}
 
-	g, comments, _ := newBackfillResolver(t, published, rows...)
-	comments.keeps = rows[0].GetPost()
+	for _, row := range rows {
+		posts[row.GetPost()] = &postpb.Post{Id: row.GetPost(), Author: ptr("alice"), Published: ptr(true)}
+	}
+
+	g, comments, _ := newBackfillResolver(t, posts, rows...)
+	comments.keeps = "p0"
 
 	count, err := g.BackfillCommentVisibility(t.Context())
-	if err != nil || count != backfillPageSize+5 {
-		t.Fatalf("BackfillCommentVisibility = %d, %v; want %d posts", count, err, backfillPageSize+5)
+	if err != nil || count != 6 {
+		t.Fatalf("BackfillCommentVisibility = %d, %v; want 6 posts", count, err)
 	}
 
-	if comments.lists != 3 {
-		t.Errorf("%d comment lists, want 3", comments.lists)
+	if comments.lists != 2 {
+		t.Errorf("%d comment lists, want 2", comments.lists)
 	}
 
-	left := []string{}
+	left := 0
 	for _, row := range comments.rows {
 		if row.PostAuthor == nil {
-			left = append(left, row.GetId())
+			if row.GetPost() != "p0" {
+				t.Errorf("comment %s left without a post author", row.GetId())
+			}
+
+			left++
 		}
 	}
 
-	if want := []string{rows[0].GetId()}; !reflect.DeepEqual(left, want) {
-		t.Errorf("left without a post author: %v, want %v", left, want)
+	if left != backfillPageSize {
+		t.Errorf("%d comments left without a post author, want %d", left, backfillPageSize)
+	}
+}
+
+// A publish or unpublish that runs between the backfill's read of the post and its write changes the post, then the
+// visibility of its comments: the backfill's write, which comes after, must not leave them as the post was before.
+func TestBackfillCommentVisibilityWritesAgainWhenThePostChangesMeanwhile(t *testing.T) {
+	for _, published := range []bool{true, false} {
+		g, comments, posts := newBackfillResolver(t,
+			map[string]*postpb.Post{"p1": {Id: "p1", Author: ptr("alice"), Published: ptr(published)}},
+			&commentpb.Comment{Id: "c1", Post: ptr("p1")},
+		)
+		posts.changed = func(id string) {
+			post := posts.posts[id]
+			post.Published = ptr(!post.GetPublished())
+			// What the publish or unpublish writes, after changing the post
+			comments.rows[0].PostDraft, comments.rows[0].PostAuthor = !post.GetPublished(), ptr(post.GetAuthor())
+		}
+
+		if _, err := g.BackfillCommentVisibility(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		if comments.rows[0].GetPostDraft() != published {
+			t.Errorf("a post published at first (%v): its comments' postDraft %v after it changed", published, comments.rows[0].GetPostDraft())
+		}
+
+		// Read, read again after the write that it undid, and once more after writing again
+		if posts.gets != 3 {
+			t.Errorf("%d post reads, want 3", posts.gets)
+		}
 	}
 }
 
@@ -215,8 +281,31 @@ func TestRunCommentVisibilityBackfillTriesAgainUntilItIsDone(t *testing.T) {
 
 	g.RunCommentVisibilityBackfill(t.Context())
 
-	if posts.gets != 3 || comments.rows[0].GetPostAuthor() != "alice" {
-		t.Errorf("%d post reads, post author %q; want 3 and alice", posts.gets, comments.rows[0].GetPostAuthor())
+	// Two failures, then the read and the read again after writing
+	if posts.gets != 4 || comments.rows[0].GetPostAuthor() != "alice" {
+		t.Errorf("%d post reads, post author %q; want 4 and alice", posts.gets, comments.rows[0].GetPostAuthor())
+	}
+}
+
+func TestRunCommentVisibilityBackfillCountsThePostsOfEveryAttempt(t *testing.T) {
+	retry := BackfillRetry
+	BackfillRetry = time.Millisecond
+	t.Cleanup(func() { BackfillRetry = retry })
+
+	g, _, posts := newBackfillResolver(t,
+		map[string]*postpb.Post{"p1": {Id: "p1", Author: ptr("alice"), Published: ptr(true)}, "p2": {Id: "p2", Author: ptr("alice"), Published: ptr(true)}},
+		&commentpb.Comment{Id: "c1", Post: ptr("p1")},
+		&commentpb.Comment{Id: "c2", Post: ptr("p2")},
+	)
+	posts.fails, posts.failing = 1, "p2"
+
+	var logs bytes.Buffer
+	g.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+
+	g.RunCommentVisibilityBackfill(t.Context())
+
+	if want := `"msg":"Brought older comments in line with their posts","posts":2`; !strings.Contains(logs.String(), want) {
+		t.Errorf("logs %s, want %s", logs.String(), want)
 	}
 }
 
