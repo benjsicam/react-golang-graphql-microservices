@@ -17,7 +17,7 @@
     "codegen": "graphql-codegen --config codegen.ts"
   },
   "overrides": {
-    "minimatch": "^11.0.13"
+    "minimatch": "^11.0.31"
   },
   "repository": {
     "type": "git",
