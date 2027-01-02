@@ -20,7 +20,7 @@ A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](
 | API gateway | Go, [gqlgen](https://gqlgen.com/) on [Gin](https://gin-gonic.com/), the [`graphql-ws`](https://github.com/enisdenjo/graphql-ws) protocol, [dataloadgen](https://github.com/vikstrous/dataloadgen), [golang-jwt](https://github.com/golang-jwt/jwt) |
 | Microservices | Go, [grpc-go](https://github.com/grpc/grpc-go), Protocol Buffers, [pgx](https://github.com/jackc/pgx), [go-redis](https://github.com/redis/go-redis), `html/template` and [go-mail](https://github.com/wneessen/go-mail) (mail), [opensearch-go](https://github.com/opensearch-project/opensearch-go) (search) |
 | Data | [PostgreSQL](https://www.postgresql.org/), [PgBouncer](https://www.pgbouncer.org/), [Redis](https://redis.io/), [OpenSearch](https://opensearch.org/) |
-| Tooling | Go 1.26, `protoc` with `protoc-gen-go` and `protoc-gen-go-grpc`, `log/slog`, TypeScript, ESLint, Vitest, GNU Make |
+| Tooling | Go 1.27, `protoc` with `protoc-gen-go` and `protoc-gen-go-grpc`, `log/slog`, TypeScript, ESLint, Vitest, GNU Make |
 | Observability | `log/slog`, [OpenTelemetry](https://opentelemetry.io/docs/languages/go/) (SDK, OTLP, `otelgin`, `otelgrpc`, `otelpgx`, `redisotel`), the [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/), [Jaeger](https://www.jaegertracing.io/) |
 | Delivery | Docker (distroless images), Docker Compose, [Mailpit](https://mailpit.axllent.org), GitHub Actions, GitHub Container Registry, Kubernetes with Kustomize |
 
@@ -43,7 +43,7 @@ A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](
 
 Install the following on your machine:
 
-1. [Go](https://go.dev/dl/) 1.26 or later
+1. [Go](https://go.dev/dl/) 1.27 or later
 2. [Node.js](https://nodejs.org/) 26 or later, for the web app
 3. [Docker](https://www.docker.com/) with Docker Compose
 4. GNU Make (preinstalled on macOS and most Linux distributions; on Windows, use WSL)

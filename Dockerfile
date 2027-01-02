@@ -9,7 +9,7 @@
 # The result is a static binary on a distroless image: no shell, no package manager, running as the nonroot user
 # (UID 65532). Its health check is the binary itself: `<binary> healthcheck`.
 
-ARG GO_VERSION=1.26
+ARG GO_VERSION=1.27
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build
 

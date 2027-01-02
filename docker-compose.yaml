@@ -2,7 +2,7 @@
 # many client connections share a few Postgres server connections; the services' queries
 # (pgx, without named prepared statements) work with it as-is. Migrations bypass the pooler (DB_DIRECT_HOST).
 x-pgbouncer: &pgbouncer
-  image: "edoburu/pgbouncer:v1.26.1-p0"
+  image: "edoburu/pgbouncer:v1.26.2-p0"
   expose:
     - "5432"
   environment: &pgbouncer-env

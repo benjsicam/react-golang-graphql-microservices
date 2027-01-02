@@ -42,7 +42,7 @@ services:
     restart: "on-failure"
 
   pgbouncer:
-    image: "edoburu/pgbouncer:v1.26.1-p0"
+    image: "edoburu/pgbouncer:v1.26.2-p0"
     networks:
       - "posts-svc"
     expose:
