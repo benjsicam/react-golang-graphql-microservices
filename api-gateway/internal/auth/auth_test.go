@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
-
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/reqctx"
 )
@@ -88,7 +86,7 @@ func TestSessionTokens(t *testing.T) {
 func TestTokens(t *testing.T) {
 	signer := NewSigner("secret", "issuer", "audience", AccessTokenTTL)
 
-	token, expires, err := signer.Sign(Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: "user-id"}, Version: 3})
+	token, expires, err := signer.Sign(Claims{Subject: "user-id", Version: 3})
 	if err != nil {
 		t.Fatal(err)
 	}

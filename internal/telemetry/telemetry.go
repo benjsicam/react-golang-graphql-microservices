@@ -138,7 +138,7 @@ func Enabled() bool {
 	}
 
 	// A comma-separated list: otlp is the only exporter this service has, and the others (none, console) are ignored
-	for _, exporter := range strings.Split(exporters, ",") {
+	for exporter := range strings.SplitSeq(exporters, ",") {
 		if strings.TrimSpace(exporter) == "otlp" {
 			return true
 		}

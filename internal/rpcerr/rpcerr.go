@@ -97,8 +97,7 @@ var postgresErrors = map[string]*Error{
 
 // From turns any error into the Error the caller gets.
 func From(err error) *Error {
-	var rpcErr *Error
-	if errors.As(err, &rpcErr) {
+	if rpcErr, ok := errors.AsType[*Error](err); ok {
 		return rpcErr
 	}
 
@@ -114,8 +113,7 @@ func From(err error) *Error {
 		return &Error{Code: codes.DeadlineExceeded, Message: ServiceUnavailable, Cause: err}
 	}
 
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 		if mapped, ok := postgresErrors[pgErr.Code]; ok {
 			return &Error{Code: mapped.Code, Message: mapped.Message, Cause: err}
 		}

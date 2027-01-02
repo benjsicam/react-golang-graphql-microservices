@@ -591,16 +591,16 @@ func searchOnce(c *client, q string) []string {
 	return found
 }
 
-// searchFor is what a search finds once it finds want, or what it found when the index did not catch up within a few
-// seconds: search-svc indexes changes a moment after they are made.
-func searchFor(c *client, q string, want string) []string {
+// searchFor is what a search finds once it finds all of want, or what it found when the index did not catch up within a
+// few seconds: search-svc indexes changes a moment after they are made, those of each service on their own.
+func searchFor(c *client, q string, want ...string) []string {
 	c.t.Helper()
 
 	var found []string
 
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
 		found = searchOnce(c, q)
-		if slices.Contains(found, want) {
+		if !slices.ContainsFunc(want, func(id string) bool { return !slices.Contains(found, id) }) {
 			return found
 		}
 	}
@@ -620,9 +620,10 @@ func checkSearch(t *testing.T, word string, author *client, authorID, authorEmai
 	commentID := path(comment, "createComment", "comment", "id").(string)
 
 	// Posts, comments and authors by name; another user's drafts never
-	found := strings.Join(searchFor(reader, word, "Comment "+commentID), ", ")
+	wanted := []string{"Post " + postID, "Comment " + commentID, "User " + authorID}
+	found := strings.Join(searchFor(reader, word, wanted...), ", ")
 
-	for _, want := range []string{"Post " + postID, "Comment " + commentID, "User " + authorID} {
+	for _, want := range wanted {
 		if !strings.Contains(found, want) {
 			t.Fatalf("search: %s not found: %s", want, found)
 		}

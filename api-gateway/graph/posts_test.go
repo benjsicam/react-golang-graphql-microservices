@@ -141,7 +141,7 @@ func newFixture(t *testing.T) *fixture {
 }
 
 func post(published bool) *postpb.Post {
-	return &postpb.Post{Id: "p1", Author: ptr("u1"), Published: &published, Title: ptr("Title")}
+	return &postpb.Post{Id: "p1", Author: new("u1"), Published: &published, Title: new("Title")}
 }
 
 var author = &model.User{ID: "u1"}
@@ -153,7 +153,7 @@ func TestUpdatePostShowsTheCommentsAgainWhenUnpublishingFails(t *testing.T) {
 	f.posts.current = post(true)
 	f.posts.updateErr = errUnavailable
 
-	_, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: ptr(false)}, "p1")
+	_, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: new(false)}, "p1")
 
 	if !errors.Is(err, errUnavailable) {
 		t.Fatalf("updatePost error = %v, want %v", err, errUnavailable)
@@ -170,7 +170,7 @@ func TestUpdatePostLeavesTheCommentsOfADraftHiddenWhenTheUpdateFails(t *testing.
 	f.posts.current = post(false)
 	f.posts.updateErr = errUnavailable
 
-	if _, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: ptr(false)}, "p1"); err == nil {
+	if _, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: new(false)}, "p1"); err == nil {
 		t.Fatal("updatePost succeeded, want its error")
 	}
 
@@ -186,7 +186,7 @@ func TestUpdatePostAnnouncesAPublishedDraftBeforeShowingItsComments(t *testing.T
 	f.posts.updated = post(true)
 	f.comments.visibilityErr = errUnavailable
 
-	_, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: ptr(true)}, "p1")
+	_, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: new(true)}, "p1")
 
 	// The client retries on the error, and the post, published by then, would not be announced on the retry
 	if !errors.Is(err, errUnavailable) {
@@ -205,7 +205,7 @@ func TestUpdatePostAnswersThePostWhenItsAnnouncementFails(t *testing.T) {
 	f.posts.updated = post(true)
 	f.hook.err = errors.New("redis down")
 
-	payload, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: ptr(true)}, "p1")
+	payload, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: new(true)}, "p1")
 	if err != nil {
 		t.Fatalf("updatePost error = %v, want none", err)
 	}
@@ -325,7 +325,7 @@ func TestUpdatePostShowsTheCommentsAgainWhenHidingThemFails(t *testing.T) {
 	f.posts.current = post(true)
 	f.comments.visibilityErr = errUnavailable
 
-	if _, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: ptr(false)}, "p1"); !errors.Is(err, errUnavailable) {
+	if _, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: new(false)}, "p1"); !errors.Is(err, errUnavailable) {
 		t.Fatalf("updatePost error = %v, want %v", err, errUnavailable)
 	}
 
@@ -340,7 +340,7 @@ func TestUpdatePostHidesTheCommentsAgainOnceThePostIsADraft(t *testing.T) {
 	f.posts.current = post(true)
 	f.posts.updated = post(false)
 
-	if _, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: ptr(false)}, "p1"); err != nil {
+	if _, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: new(false)}, "p1"); err != nil {
 		t.Fatalf("updatePost error = %v, want none", err)
 	}
 

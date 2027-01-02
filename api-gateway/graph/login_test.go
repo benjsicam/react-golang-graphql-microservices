@@ -87,7 +87,7 @@ func newLoginFixture(t *testing.T) *loginFixture {
 
 	hash := string(hashed)
 
-	users := &fakeUsers{user: &userpb.User{Id: "8f1d5c1e-1f2a-4f5b-9c3d-0a1b2c3d4e5f", Name: ptr("Jane"), Email: ptr(loginEmail), Password: &hash}}
+	users := &fakeUsers{user: &userpb.User{Id: "8f1d5c1e-1f2a-4f5b-9c3d-0a1b2c3d4e5f", Name: new("Jane"), Email: new(loginEmail), Password: &hash}}
 	logger := slog.New(slog.DiscardHandler)
 	resetURL, _ := url.Parse("https://app.example.com/reset-password")
 	a := auth.New(auth.Options{AccessSecret: "access", RefreshSecret: "refresh", PasswordResetURL: resetURL}, client, users, logger)

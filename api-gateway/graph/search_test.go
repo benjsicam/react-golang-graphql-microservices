@@ -99,17 +99,17 @@ func newSearchFixture(t *testing.T) *searchFixture {
 	client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 	t.Cleanup(func() { _ = client.Close() })
 
-	users := searchUsers{users: []*userpb.User{{Id: searchAuthor, Name: ptr("Jane")}}}
+	users := searchUsers{users: []*userpb.User{{Id: searchAuthor, Name: new("Jane")}}}
 	search := &fakeSearch{found: &searchpb.SearchPayload{}}
 	c := &clients.Clients{
 		Users: users,
 		Posts: searchPosts{posts: []*postpb.Post{
-			{Id: "published", Title: ptr("Published"), Published: ptr(true), Author: ptr(searchAuthor)},
-			{Id: "draft", Title: ptr("Draft"), Published: ptr(false), Author: ptr(searchAuthor)},
+			{Id: "published", Title: new("Published"), Published: new(true), Author: new(searchAuthor)},
+			{Id: "draft", Title: new("Draft"), Published: new(false), Author: new(searchAuthor)},
 		}},
 		Comments: searchComments{comments: []*commentpb.Comment{
-			{Id: "on-published", Text: ptr("Nice"), Post: ptr("published"), PostAuthor: ptr(searchAuthor)},
-			{Id: "on-draft", Text: ptr("Early"), Post: ptr("draft"), PostDraft: true, PostAuthor: ptr(searchAuthor)},
+			{Id: "on-published", Text: new("Nice"), Post: new("published"), PostAuthor: new(searchAuthor)},
+			{Id: "on-draft", Text: new("Early"), Post: new("draft"), PostDraft: true, PostAuthor: new(searchAuthor)},
 		}},
 		Search: search,
 	}
@@ -214,7 +214,7 @@ func TestSearchSendsItsArguments(t *testing.T) {
 	f := newSearchFixture(t)
 	from, to, sort, first, after := model.DateTime("2026-01-01T00:00:00Z"), model.DateTime("2026-02-01T00:00:00Z"), model.SearchSortNewest, 5, "next"
 
-	_, err := f.query.Search(f.as(nil, "203.0.113.1"), &after, ptr(searchAuthor), &first, &from, "  hello world  ", &sort, &to, []model.SearchType{model.SearchTypePost, model.SearchTypeUser})
+	_, err := f.query.Search(f.as(nil, "203.0.113.1"), &after, new(searchAuthor), &first, &from, "  hello world  ", &sort, &to, []model.SearchType{model.SearchTypePost, model.SearchTypeUser})
 	if err != nil {
 		t.Fatal(err)
 	}

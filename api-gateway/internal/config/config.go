@@ -80,7 +80,7 @@ func Load() (*Config, error) {
 func ParseOrigins(value string) []string {
 	origins := []string{}
 
-	for _, origin := range strings.Split(value, ",") {
+	for origin := range strings.SplitSeq(value, ",") {
 		if origin = strings.TrimRight(strings.TrimSpace(origin), "/"); origin != "" {
 			origins = append(origins, origin)
 		}

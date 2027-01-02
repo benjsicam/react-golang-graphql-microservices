@@ -23,8 +23,7 @@ func TestRedactAddresses(t *testing.T) {
 		t.Fatalf("%q, want %q", err.Error(), want)
 	}
 
-	var netErr net.Error
-	if !errors.As(err, &netErr) {
+	if _, ok := errors.AsType[net.Error](err); !ok {
 		t.Fatal("not a network error underneath any more")
 	}
 }

@@ -548,7 +548,7 @@ func keyset(args *query.Args, fields []query.Field, orders []query.Order, values
 	for i := range orders {
 		conditions := make([]string, 0, i+1)
 
-		for j := 0; j < i; j++ {
+		for j := range i {
 			column := query.Ident(fields[j].Column)
 			if values[j] == nil {
 				conditions = append(conditions, column+" IS NULL")

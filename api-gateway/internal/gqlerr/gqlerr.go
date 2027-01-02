@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -118,8 +119,7 @@ func IsNotAuthenticated(err error) bool {
 // IsNotFound is whether an error says that the record does not exist: a microservice's NOT_FOUND, or NotFound (such as
 // a post the viewer may not see).
 func IsNotFound(err error) bool {
-	var exposed *ExposedError
-	if errors.As(err, &exposed) {
+	if exposed, ok := errors.AsType[*ExposedError](err); ok {
 		return exposed.Code == NotFoundCode
 	}
 
@@ -135,14 +135,11 @@ func Presenter(logger *slog.Logger, production bool) graphql.ErrorPresenterFunc 
 	return func(ctx context.Context, err error) *gqlerror.Error {
 		presented := graphql.DefaultErrorPresenter(ctx, err)
 
-		var exposed *ExposedError
-		if errors.As(err, &exposed) {
+		if exposed, ok := errors.AsType[*ExposedError](err); ok {
 			presented.Message = exposed.Message
 			presented.Extensions = map[string]any{"code": exposed.Code}
 
-			for key, value := range exposed.Extensions {
-				presented.Extensions[key] = value
-			}
+			maps.Copy(presented.Extensions, exposed.Extensions)
 
 			if exposed.HTTPStatus != 0 {
 				if response := reqctx.Get(ctx).Response; response != nil {

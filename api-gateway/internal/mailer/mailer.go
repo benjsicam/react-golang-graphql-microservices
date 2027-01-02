@@ -33,13 +33,9 @@ func New(client mailerpb.MailerServiceClient, logger *slog.Logger) *Mailer {
 // a password reset link in the data would let anyone reading the logs take over the account. The call to mailer-svc
 // carries the request's id.
 func (m *Mailer) Send(ctx context.Context, template, to string, data map[string]any) {
-	m.wg.Add(1)
-
-	go func() {
-		defer m.wg.Done()
-
+	m.wg.Go(func() {
 		m.SendNow(ctx, template, to, data)
-	}()
+	})
 }
 
 // SendNow sends a mail and returns once it is sent or its failure logged.

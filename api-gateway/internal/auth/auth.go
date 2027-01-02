@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
@@ -230,14 +229,14 @@ func (a *Auth) StartSession(ctx context.Context, user *model.User, version int) 
 }
 
 func (a *Auth) signAccessToken(user *model.User, version int) (string, error) {
-	token, _, err := a.access.Sign(Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: user.ID}, User: user.ID, Version: version})
+	token, _, err := a.access.Sign(Claims{Subject: user.ID, User: user.ID, Version: version})
 
 	return token, err
 }
 
 func (a *Auth) signRefreshToken(user *model.User, session string, version int) (string, string, time.Time, error) {
 	tokenID := newID()
-	token, expires, err := a.refresh.Sign(Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: user.ID, ID: tokenID}, Family: session, Version: version})
+	token, expires, err := a.refresh.Sign(Claims{Subject: user.ID, ID: tokenID, Family: session, Version: version})
 
 	return token, tokenID, expires, err
 }

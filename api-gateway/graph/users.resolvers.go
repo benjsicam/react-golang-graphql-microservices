@@ -102,7 +102,7 @@ func (r *mutationResolver) UpdateProfile(ctx context.Context, data model.UpdateP
 	}
 
 	if data.Age != nil {
-		update.Age = ptr(int32(*data.Age))
+		update.Age = new(int32(*data.Age))
 
 		if user.Age == nil || *user.Age != *data.Age {
 			changes = append(changes, "age")
@@ -163,7 +163,7 @@ func (r *mutationResolver) UpdateEmail(ctx context.Context, data *model.UpdateEm
 
 	previousEmail := string(user.Email)
 
-	updated, err := r.Clients.Users.Update(ctx, &userpb.UpdateUserInput{Id: user.ID, Data: &userpb.User{Email: ptr(string(data.Email))}})
+	updated, err := r.Clients.Users.Update(ctx, &userpb.UpdateUserInput{Id: user.ID, Data: &userpb.User{Email: new(string(data.Email))}})
 	if err != nil {
 		return nil, emailTaken(err)
 	}
@@ -266,7 +266,7 @@ func (r *mutationResolver) DeleteAccount(ctx context.Context) (*model.DeleteAcco
 		r.Logger.ErrorContext(ctx, "Failed to revoke the sessions of a deleted account", logging.Err(err))
 	}
 
-	return &model.DeleteAccountPayload{Count: ptr(int(count.GetCount()))}, nil
+	return &model.DeleteAccountPayload{Count: new(int(count.GetCount()))}, nil
 }
 
 // Whether this is the account's password. The signed-in user comes from the users service's cache, which never holds
