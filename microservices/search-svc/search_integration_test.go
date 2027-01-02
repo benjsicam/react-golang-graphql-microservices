@@ -393,7 +393,15 @@ func TestSearchFillsANewIndexVersionAndSwapsToIt(t *testing.T) {
 		t.Fatalf("the read alias is on %v (%v), want %s", aliased, err, b.index.Name)
 	}
 
-	if exists, err := b.index.OpenSearch.exists(ctx, old); err != nil || exists {
+	// Deleted last, a moment after searches use the new version
+	exists, err := b.index.OpenSearch.exists(ctx, old)
+	for deadline := time.Now().Add(10 * time.Second); exists && err == nil && time.Now().Before(deadline); {
+		time.Sleep(100 * time.Millisecond)
+
+		exists, err = b.index.OpenSearch.exists(ctx, old)
+	}
+
+	if err != nil || exists {
 		t.Fatalf("the old version exists = %t (%v), want it deleted", exists, err)
 	}
 
