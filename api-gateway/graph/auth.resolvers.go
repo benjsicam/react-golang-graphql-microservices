@@ -61,9 +61,9 @@ func (r *mutationResolver) Signup(ctx context.Context, data model.SignupUserInpu
 		return nil, err
 	}
 
-	input := &userpb.CreateUserInput{Name: &data.Name, Email: ptr(string(data.Email)), Password: &hash}
+	input := &userpb.CreateUserInput{Name: &data.Name, Email: new(string(data.Email)), Password: &hash}
 	if data.Age != nil {
-		input.Age = ptr(int32(*data.Age))
+		input.Age = new(int32(*data.Age))
 	}
 
 	created, err := r.Clients.Users.Create(ctx, input)
@@ -276,8 +276,4 @@ func ownAccount(user *model.User) *model.UserPayload {
 	user.Own = true
 
 	return &model.UserPayload{User: user}
-}
-
-func ptr[T any](value T) *T {
-	return &value
 }

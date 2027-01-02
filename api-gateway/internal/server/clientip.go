@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -39,7 +40,7 @@ func TrustProxy(value string) ClientIP {
 
 	var prefixes []netip.Prefix
 
-	for _, entry := range strings.Split(value, ",") {
+	for entry := range strings.SplitSeq(value, ",") {
 		entry = strings.TrimSpace(entry)
 
 		entries := namedRanges[entry]
@@ -96,8 +97,8 @@ func walk(r *http.Request, trust func(address string, hop int) bool) string {
 	addresses := []string{peer(r)}
 
 	forwarded := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-	for i := len(forwarded) - 1; i >= 0; i-- {
-		if address := strings.TrimSpace(forwarded[i]); address != "" {
+	for _, hop := range slices.Backward(forwarded) {
+		if address := strings.TrimSpace(hop); address != "" {
 			addresses = append(addresses, address)
 		}
 	}

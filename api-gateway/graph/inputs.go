@@ -68,4 +68,4 @@ func checkAll(errs ...error) error {
 	return nil
 }
 
-func emailText(email model.EmailAddress) *string { return ptr(string(email)) }
+func emailText(email model.EmailAddress) *string { return new(string(email)) }

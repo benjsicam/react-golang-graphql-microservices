@@ -119,5 +119,5 @@ func (r *Resolver) deletePost(ctx context.Context, user *model.User, id string) 
 		}
 	}
 
-	return &model.DeletePostPayload{Count: ptr(int(count.GetCount()))}, nil
+	return &model.DeletePostPayload{Count: new(int(count.GetCount()))}, nil
 }

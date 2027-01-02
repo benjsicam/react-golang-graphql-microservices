@@ -125,7 +125,7 @@ func (r *mutationResolver) DeleteComment(ctx context.Context, id string) (*model
 		return nil, err
 	}
 
-	return &model.DeleteCommentPayload{Count: ptr(int(count.GetCount()))}, nil
+	return &model.DeleteCommentPayload{Count: new(int(count.GetCount()))}, nil
 }
 
 // CommentAdded announces the new comments on a post the viewer may see (NOT_FOUND for another user's draft).
